@@ -83,7 +83,7 @@ try {
 | `chapters({storyId, language, first, after})` | `story:read` | Chapter headers without bodies |
 | `draft({id, language})` | `story:read` | Stored working draft, including JSON, HTML/text/legacy representations and notes/counters |
 | `encyclopediaEntries({universeId, first, after})` | `universe:read` | Paginated entry headers of a universe, drafts included |
-| `encyclopediaEntry({id, language})` | `universe:read` | An entry with its summary, links and fields as plain text, in the original or a translated edition |
+| `encyclopediaEntry({id, language})` | `universe:read` | An entry with its summary, links and fields as plain text, in the original or a translated edition, and its cover and image fields with their URLs |
 | `series({universeId})` | `universe:read` | The universe's saved series, each with its `version` and its stories in reading order |
 
 Read access requires the person's current `draft.read` capability on the work or inherited universe. Personal credentials use current organization roles, including read-only view-all; removing a role affects subsequent requests. Organization keys are described under [Organization keys](#organization-keys). Fan fiction is readable by its author and that story's own team; the team of the universe it is set in does not inherit it.
@@ -218,6 +218,8 @@ A new entry is a draft in a category the universe offers, named by its title, an
 `changes` sets the same values in the original language and may also change `name` and `categoryTitle`, remove links with `relatedRemove`, and clear the parent with `parentName: null`. Text is plain; the server turns it into the editor's format. A text field of a new title is added; a field that holds something other than text is refused. `translateEncyclopediaEntry` writes an edition in a language the universe is translated into (`FAILED_PRECONDITION` otherwise): `name`, `pronunciation`, `summary` and `fields`, each named by its original title with an optional `translatedTitle`. A new edition starts as a copy of the original.
 
 Each edition (the original and every translation) has a `version` that changes with every save of it; `editions` in lists and entries name them. `updateEncyclopediaEntry({id, changes, expectedVersion})` and `translateEncyclopediaEntry({..., expectedVersion})` fail with `VERSION_CONFLICT` when the edition changed since. `aiModel` in `changes` marks the entry as written by that model.
+
+An entry's `cover` and each image field's `image` are `{fileId, url, isAIGenerated, aiModel}`, or null without an image; story and universe reads carry `coverUrl`. To set one, upload the file with `uploadImage({purpose: 'encyclopedia-image', targetId: <an entry of the same universe>, ...})` and name its `fileId` in `changes`: `coverFileId` for the cover, `imageFields: [{title, fileId, aiModel?}]` for image fields, where a new title adds a public image field. `coverAiModel` and a field's `aiModel` name the model that made the image, which readers see; leave them out for an image a person made. A `fileId` of null removes the cover or empties the field. A new entry has no ID to upload to yet, so create it first and set its images with an update. `fileId` is null for an image kept by the earlier file service (Filestack); such an image can be read and replaced, not named again.
 
 Readers see released revisions, not the draft. `publishEncyclopediaEntry` releases one edition (`language`, the original when omitted) to `BETA` readers or `READERS`, now or at `publishAt`; a retry with the same `operationId` answers with the first release. Reader releases fail with `FORBIDDEN` when the universe or account may not publish. `released` lists the newest release of each edition and audience with the `version` released: when it differs from the edition's version, the draft holds unreleased changes. `setEncyclopediaEntryPublication` releases the original and every translation to readers at once, or returns the entry to a draft. Deletion can be undone by staff and removes the entry from the parent and related links of the universe's other entries.
 
@@ -436,7 +438,8 @@ await vaultStatus({ files, yaml, scope })   // offline: [{ path, kind, state: 'e
 
 A universe folder holds `Universe.md` (and `Universe.<lang>.md` per translation), `Series.md`, `Stories/<title>/Story.md` (a second story of the same title gets `<title> (<slug>)`, or `<title> (<id>)` when that is taken too) with one note per chapter (`01 Title.md`, translations `01 Title.<lang>.md`), `Encyclopedia/<category>/<name>.md` (translations `<name>.<lang>.md`) and `Comics/<title>.md`. Notes keep their sync state in `lu_*` frontmatter and can be renamed and moved; other notes in the folder are left alone.
 
-- **What you edit:** the body and the frontmatter values without the `lu_` prefix. A chapter's `title` renames it and its `sequence` (from 1) moves it. An entry's body is its summary, then a `## Field` section per text field (`## Field (private)` for private ones); its folder is its category, and `parent` and `related` are `[[wikilinks]]`. Fields that are not text stay on Literary Universe.
+- **What you edit:** the body and the frontmatter values without the `lu_` prefix. A chapter's `title` renames it and its `sequence` (from 1) moves it. An entry's body is its summary, then a `## Field` section per text field (`## Field (private)` for private ones); its folder is its category, and `parent` and `related` are `[[wikilinks]]`. Image fields are files, see below; other fields that are not text stay on Literary Universe.
+- **Images:** when `files` also has `readBytes` and `writeBytes`, covers and entry images are files beside their note, named in its frontmatter: `cover: "[[Nemo.webp]]"` and, for an entry's image fields by title, `images: { Map: "[[Nemo - Map.png]]" }`. A new or changed file is uploaded on the next sync and one deleted here is downloaded again. `ai_images: { <file>: <model> }` names the model that made a file. `lu_images` keeps each file's `id` and `url` on Literary Universe and the digest of the local copy, so the online image stays attached whatever happens to the file. Sync never removes an image online. Pass `prepareImage` from `/images` as the `prepareImage` option to fit entry images to the upload limits; covers are sent as they are and cropped by Literary Universe. Translations share the original's images.
 - **AI disclosure:** `ai_model` in the frontmatter is sent with every write of that note and marks the item as written by that model.
 - **Each sync** pulls, then pushes. Every write names the version it was based on. A note edited here while its item changed on Literary Universe stays as it is; the Literary Universe version is written beside it as `<name> (Literary Universe).md`, and the note is not pushed until that copy is deleted.
 - **New items:** a note with `lu_kind: chapter` and no `lu_id` in a story folder becomes a new chapter; `lu_kind: entry` in a category folder becomes a new entry.
@@ -480,6 +483,10 @@ apply; larger remote limits never raise the SDK's local processing ceilings.
 Story/universe covers, chapter and encyclopedia images, blog images and headers
 have a 5 MiB upload ceiling; blog logos have 2 MiB. Covers enforce 2:3 and 1:1;
 blog post images use 16:9 with a consistent 1200×675 recommendation.
+
+`downloadImage(url)` fetches an image LU serves, such as an entry's cover `url`,
+and returns `{bytes, type}`. It sends no credential, takes http(s) addresses only
+and stops at 16 MiB.
 
 uploadImage creates a public asset in LU's existing ImagesCollection/storage. It
 returns an ID, URL, digest, size and dimensions. It does not attach, replace or

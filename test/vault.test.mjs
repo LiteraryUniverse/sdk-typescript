@@ -1288,3 +1288,154 @@ test('a translation heading naming another section by its original title is refu
 		{ title: 'Biography', translatedTitle: 'Životopis', text: 'Princ, později kapitán.' },
 	])
 })
+
+// --- Images ---
+
+const bytesOf = (text) => new TextEncoder().encode(text)
+/** A folder that holds image files too, and a server that serves and takes them. */
+function withImages() {
+	files.readBytes = async (path) => files.store.get(path)
+	files.writeBytes = async (path, bytes) => void files.store.set(path, bytes)
+	const { state, calls, client } = server
+	const hosted = { 'https://img.example/nemo.webp': 'nemo', 'https://img.example/map.png': 'map', 'https://img.example/story.webp': 'story' }
+	state.entry.cover = { fileId: 'img-nemo', url: 'https://img.example/nemo.webp', isAIGenerated: false, aiModel: null }
+	state.entry.fields[1].image = { fileId: 'img-map', url: 'https://img.example/map.png', isAIGenerated: true, aiModel: 'image-model' }
+	state.story.coverUrl = 'https://img.example/story.webp'
+	client.downloadImage = async (url) => {
+		calls.push(['downloadImage', url])
+		return { bytes: bytesOf(hosted[url]), type: 'image/webp' }
+	}
+	client.uploadImage = async (input) => {
+		calls.push(['uploadImage', { ...input, bytes: new TextDecoder().decode(input.bytes) }])
+		const url = `https://img.example/${input.operationId.slice(0, 6)}.png`
+		hosted[url] = new TextDecoder().decode(input.bytes)
+		return { fileId: `up-${input.operationId.slice(0, 6)}`, url }
+	}
+	client.setCover = async (input) => {
+		calls.push(['setCover', { kind: input.kind, id: input.id, type: input.type }])
+		state.story.coverUrl = 'https://img.example/story-2.webp'
+		return { url: state.story.coverUrl, handle: 'h', size: 1 }
+	}
+	const update = client.updateEncyclopediaEntry
+	client.updateEncyclopediaEntry = async (input) => {
+		const { coverFileId, coverAiModel, imageFields } = input.changes
+		if (coverFileId)
+			state.entry.cover = { fileId: coverFileId, url: `https://img.example/${coverFileId.slice(3)}.png`, isAIGenerated: Boolean(coverAiModel), aiModel: coverAiModel ?? null }
+		for (const field of imageFields ?? [])
+			state.entry.fields.push({ id: `f-${field.title}`, title: field.title, type: 'image', private: false, text: null, image: { fileId: field.fileId, url: `https://img.example/${field.fileId.slice(3)}.png`, isAIGenerated: Boolean(field.aiModel), aiModel: field.aiModel ?? null } })
+		return update(input)
+	}
+}
+const ENTRY = 'Encyclopedia/Characters/Nemo.md'
+const text = (path) => new TextDecoder().decode(files.store.get(path))
+
+test('pulls covers and entry images as files and records where they live online', async () => {
+	withImages()
+	const first = await sync()
+	assert.deepEqual(first.failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'nemo')
+	assert.equal(text('Encyclopedia/Characters/Nemo - Map.png'), 'map')
+	assert.equal(text('Stories/Balance/Story.webp'), 'story')
+	const { meta } = note(ENTRY)
+	assert.equal(meta.cover, '[[Nemo.webp]]')
+	assert.deepEqual(meta.images, { Map: '[[Nemo - Map.png]]' })
+	assert.deepEqual(meta.ai_images, { 'Nemo - Map.png': 'image-model' })
+	assert.equal(meta.lu_images['Nemo.webp'].id, 'img-nemo')
+	assert.equal(meta.lu_images['Nemo.webp'].url, 'https://img.example/nemo.webp')
+	assert.equal(note('Stories/Balance/Story.md').meta.cover, '[[Story.webp]]')
+
+	server.calls.length = 0
+	const second = await sync()
+	assert.deepEqual(
+		[second.created, second.updated, second.pushed, second.conflicts, second.failures],
+		[[], [], [], [], []],
+	)
+	assert.deepEqual(server.calls, [])
+	assert.deepEqual(await vaultStatus({ files, yaml, scope: { kind: 'universe', universeId: 'u1' } }), [])
+})
+
+test('an image file deleted here comes back and nothing is removed online', async () => {
+	withImages()
+	await sync()
+	files.store.delete('Encyclopedia/Characters/Nemo.webp')
+	edit(ENTRY, ({ meta, body }) => {
+		const { cover: _, ...rest } = meta
+		return { meta: rest, body }
+	})
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'nemo')
+	assert.equal(note(ENTRY).meta.cover, '[[Nemo.webp]]')
+	const update = server.calls.find(([name]) => name === 'updateEncyclopediaEntry')
+	assert.ok(!('coverFileId' in update[1].changes))
+	assert.ok(!('imageFields' in update[1].changes))
+})
+
+test('a new image named in an entry note is uploaded with its AI disclosure', async () => {
+	withImages()
+	await sync()
+	files.store.set('Encyclopedia/Characters/Nemo sheet.png', bytesOf('sheet'))
+	edit(ENTRY, ({ meta, body }) => ({
+		meta: {
+			...meta,
+			images: { ...meta.images, Sheet: '[[Nemo sheet.png]]' },
+			ai_images: { ...meta.ai_images, 'Nemo sheet.png': 'scenario-model' },
+		},
+		body,
+	}))
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	const upload = server.calls.find(([name]) => name === 'uploadImage')[1]
+	assert.equal(upload.purpose, 'encyclopedia-image')
+	assert.equal(upload.targetId, 'e1')
+	assert.equal(upload.bytes, 'sheet')
+	const { changes } = server.calls.find(([name]) => name === 'updateEncyclopediaEntry')[1]
+	assert.deepEqual(changes.imageFields, [
+		{ title: 'Sheet', fileId: upload.operationId && `up-${upload.operationId.slice(0, 6)}`, aiModel: 'scenario-model' },
+	])
+	assert.ok(!('coverFileId' in changes))
+	const { meta } = note(ENTRY)
+	assert.equal(meta.images.Sheet, '[[Nemo sheet.png]]')
+	assert.match(meta.lu_images['Nemo sheet.png'].id, /^up-/)
+	assert.ok(meta.lu_images['Nemo sheet.png'].sha)
+	// The author's file is the image now: nothing is fetched over it or sent again.
+	server.calls.length = 0
+	const again = await sync()
+	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
+	assert.deepEqual(server.calls, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo sheet.png'), 'sheet')
+})
+
+test('a replaced cover file is sent as the story cover', async () => {
+	withImages()
+	await sync()
+	files.store.set('Stories/Balance/Story.webp', bytesOf('new cover'))
+	server.calls.length = 0
+	// Covers go as they are: Literary Universe crops them, a local fit would refuse the shape.
+	const report = await sync({
+		prepareImage: async () => assert.fail('a cover is not prepared'),
+	})
+	assert.deepEqual(report.failures, [])
+	assert.deepEqual(
+		server.calls.find(([name]) => name === 'setCover')[1],
+		{ kind: 'story', id: 's1', type: 'image/webp' },
+	)
+	assert.equal(text('Stories/Balance/Story.webp'), 'new cover')
+	server.calls.length = 0
+	const again = await sync()
+	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
+	assert.deepEqual(server.calls, [])
+})
+
+test('an image named in a note but missing from the folder is refused', async () => {
+	withImages()
+	await sync()
+	edit(ENTRY, ({ meta, body }) => ({
+		meta: { ...meta, images: { ...meta.images, Sheet: '[[nowhere.png]]' } },
+		body,
+	}))
+	const report = await sync()
+	assert.match(report.failures.join(), /"nowhere.png" is not in the folder/)
+})

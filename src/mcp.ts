@@ -800,7 +800,7 @@ const universes: Record<string, Spec> = {
 	'get-encyclopedia-entry': tool({
 		title: 'Get encyclopedia entry',
 		description:
-			'An entry with its summary, fields, parent and related entries.',
+			'An entry with its summary, fields, parent and related entries, and the URLs of its cover and image fields.',
 		input: { id, language },
 		annotations: READ,
 		run: (client, args) => client.encyclopediaEntry(args),

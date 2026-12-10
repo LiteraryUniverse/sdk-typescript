@@ -1099,6 +1099,55 @@ export class LiteraryUniverseClient {
 		return cover
 	}
 
+	/**
+	 * The bytes of an image the API named by URL, such as a cover or an entry
+	 * image. Images are served from public storage, so the request carries no
+	 * credential.
+	 */
+	async downloadImage(
+		url: string,
+		options: RequestOptions = {},
+	): Promise<{ bytes: Uint8Array; type: string }> {
+		let target: URL
+		try {
+			target = new URL(url, this.endpoint)
+		} catch {
+			throw new LiteraryUniverseApiError('BAD_USER_INPUT', 'Invalid image URL')
+		}
+		if (!['https:', 'http:'].includes(target.protocol))
+			throw new LiteraryUniverseApiError('BAD_USER_INPUT', 'Invalid image URL')
+		const timeout = AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs)
+		const signal = options.signal
+			? AbortSignal.any([options.signal, timeout])
+			: timeout
+		let response: Response
+		try {
+			response = await this.fetcher(target, { signal, credentials: 'omit' })
+		} catch {
+			throw new LiteraryUniverseApiError(
+				options.signal?.aborted
+					? 'CANCELLED'
+					: timeout.aborted
+						? 'TIMEOUT'
+						: 'NETWORK_ERROR',
+				'Image download failed',
+			)
+		}
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => {})
+			throw new LiteraryUniverseApiError(
+				response.status === 404 ? 'NOT_FOUND' : 'NETWORK_ERROR',
+				`Image download failed with HTTP ${response.status}`,
+				undefined,
+				response.status,
+			)
+		}
+		return {
+			bytes: await readResponseBytes(response),
+			type: (response.headers.get('content-type') ?? '').split(';')[0].trim(),
+		}
+	}
+
 	private async read<T extends { result: unknown }>(
 		query: string,
 		operationName: string,
