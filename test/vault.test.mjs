@@ -1484,7 +1484,7 @@ test('one image file cannot stand in two places of an entry', async () => {
 	}))
 	server.calls.length = 0
 	const report = await sync()
-	assert.match(report.failures.join(), /"Nemo.webp" is already another image of this entry/)
+	assert.match(report.failures.join(), /"Nemo.webp" is named for two images of this entry/)
 	assert.ok(!server.calls.some(([name]) => name === 'updateEncyclopediaEntry'))
 	assert.equal(note(ENTRY).meta.images.Portrait, '[[Nemo.webp]]')
 })
@@ -1515,4 +1515,53 @@ test('an entry moved to a folder that has a file of the same name keeps its own 
 	assert.equal(moved.cover, '[[Nemo 2.webp]]')
 	assert.equal(text('Encyclopedia/Places/Nemo 2.webp'), 'nemo')
 	assert.equal(moved.lu_images['Nemo 2.webp'].id, 'img-nemo')
+	// The new name is on disk at once, with nothing sent to say so.
+	assert.ok(!server.calls.some(([name]) => name === 'updateEncyclopediaEntry'))
+	const again = await sync()
+	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
+})
+
+test('a new image named where image files cannot be read waits for a host that can send it', async () => {
+	withImages()
+	await sync()
+	files.store.set('Encyclopedia/Characters/mine.png', pngOf('mine'))
+	edit(ENTRY, ({ meta, body }) => ({ meta: { ...meta, cover: '[[mine.png]]' }, body }))
+	const { readBytes, writeBytes } = files
+	delete files.readBytes
+	delete files.writeBytes
+	const blind = await sync()
+	assert.match(blind.failures.join(), /"mine.png" is a new image and this app cannot send image files/)
+	assert.equal(note(ENTRY).meta.cover, '[[mine.png]]')
+	assert.equal(note(ENTRY).meta.lu_images['mine.png'], undefined)
+	Object.assign(files, { readBytes, writeBytes })
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	assert.equal(server.calls.find(([name]) => name === 'uploadImage')[1].bytes, decoded(pngOf('mine')))
+	assert.equal(text('Encyclopedia/Characters/mine.png'), decoded(pngOf('mine')))
+	assert.match(note(ENTRY).meta.lu_images['mine.png'].id, /^up-/)
+})
+
+test('two image fields of one title leave the text free to sync', async () => {
+	withImages()
+	server.state.entry.fields.push({ id: 'f-map-2', title: 'Map', type: 'image', private: false, text: null, image: { fileId: 'img-map-2', url: 'https://img.example/map.png', isAIGenerated: false, aiModel: null } })
+	await sync()
+	// The note names the first; the second stays on Literary Universe.
+	assert.equal(note(ENTRY).meta.lu_images['Nemo - Map.png'].id, 'img-map')
+	edit(ENTRY, ({ meta, body }) => ({ meta, body: `${body}\n\nMore.` }))
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	assert.ok(server.calls.some(([name]) => name === 'updateEncyclopediaEntry'))
+})
+
+test('an AI disclosure that names no image of the note is refused', async () => {
+	withImages()
+	await sync()
+	edit(ENTRY, ({ meta, body }) => ({
+		meta: { ...meta, ai_images: { 'Renamed map.png': 'image-model' } },
+		body,
+	}))
+	const report = await sync()
+	assert.match(report.failures.join(), /ai_images names "Renamed map.png", which no cover or images line names/)
 })
