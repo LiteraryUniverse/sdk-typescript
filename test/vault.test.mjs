@@ -243,6 +243,7 @@ function fakeServer() {
 			page([
 				{
 					...state.entry,
+					hasImages: Boolean(state.entry.cover),
 					editions: [
 						{ language: 'en', version: state.entry.version, releasedRevision: 1 },
 					],
@@ -1292,6 +1293,9 @@ test('a translation heading naming another section by its original title is refu
 // --- Images ---
 
 const bytesOf = (text) => new TextEncoder().encode(text)
+/** Bytes that start as a PNG does: the type is read from them, not from the name. */
+const pngOf = (text) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...bytesOf(text)])
+const decoded = (bytes) => new TextDecoder().decode(bytes)
 /** A folder that holds image files too, and a server that serves and takes them. */
 function withImages() {
 	files.readBytes = async (path) => files.store.get(path)
@@ -1375,7 +1379,7 @@ test('an image file deleted here comes back and nothing is removed online', asyn
 test('a new image named in an entry note is uploaded with its AI disclosure', async () => {
 	withImages()
 	await sync()
-	files.store.set('Encyclopedia/Characters/Nemo sheet.png', bytesOf('sheet'))
+	files.store.set('Encyclopedia/Characters/Nemo sheet.png', pngOf('sheet'))
 	edit(ENTRY, ({ meta, body }) => ({
 		meta: {
 			...meta,
@@ -1390,7 +1394,7 @@ test('a new image named in an entry note is uploaded with its AI disclosure', as
 	const upload = server.calls.find(([name]) => name === 'uploadImage')[1]
 	assert.equal(upload.purpose, 'encyclopedia-image')
 	assert.equal(upload.targetId, 'e1')
-	assert.equal(upload.bytes, 'sheet')
+	assert.equal(upload.bytes, decoded(pngOf('sheet')))
 	const { changes } = server.calls.find(([name]) => name === 'updateEncyclopediaEntry')[1]
 	assert.deepEqual(changes.imageFields, [
 		{ title: 'Sheet', fileId: upload.operationId && `up-${upload.operationId.slice(0, 6)}`, aiModel: 'scenario-model' },
@@ -1405,13 +1409,15 @@ test('a new image named in an entry note is uploaded with its AI disclosure', as
 	const again = await sync()
 	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
 	assert.deepEqual(server.calls, [])
-	assert.equal(text('Encyclopedia/Characters/Nemo sheet.png'), 'sheet')
+	assert.equal(text('Encyclopedia/Characters/Nemo sheet.png'), decoded(pngOf('sheet')))
 })
 
 test('a replaced cover file is sent as the story cover', async () => {
 	withImages()
 	await sync()
-	files.store.set('Stories/Balance/Story.webp', bytesOf('new cover'))
+	// A PNG saved over the .webp file: the bytes say what it is, not the name.
+	const png = pngOf('new cover')
+	files.store.set('Stories/Balance/Story.webp', png)
 	server.calls.length = 0
 	// Covers go as they are: Literary Universe crops them, a local fit would refuse the shape.
 	const report = await sync({
@@ -1420,9 +1426,12 @@ test('a replaced cover file is sent as the story cover', async () => {
 	assert.deepEqual(report.failures, [])
 	assert.deepEqual(
 		server.calls.find(([name]) => name === 'setCover')[1],
-		{ kind: 'story', id: 's1', type: 'image/webp' },
+		{ kind: 'story', id: 's1', type: 'image/png' },
 	)
-	assert.equal(text('Stories/Balance/Story.webp'), 'new cover')
+	// The cover goes before the text, so a refused image leaves both unsent.
+	const sent = server.calls.map(([name]) => name)
+	assert.ok(sent.indexOf('setCover') < sent.indexOf('updateStory'))
+	assert.deepEqual(files.store.get('Stories/Balance/Story.webp'), png)
 	server.calls.length = 0
 	const again = await sync()
 	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
@@ -1438,4 +1447,72 @@ test('an image named in a note but missing from the folder is refused', async ()
 	}))
 	const report = await sync()
 	assert.match(report.failures.join(), /"nowhere.png" is not in the folder/)
+})
+
+test('a folder synced before images were files gets them once it can hold them', async () => {
+	// As an earlier CLI left it: the entry's version is recorded, its images are not.
+	server.state.entry.cover = { fileId: 'img-nemo', url: 'https://img.example/nemo.webp', isAIGenerated: false, aiModel: null }
+	await sync()
+	assert.equal(note(ENTRY).meta.cover, undefined)
+	withImages()
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'nemo')
+	assert.equal(note(ENTRY).meta.lu_images['Nemo.webp'].id, 'img-nemo')
+	assert.deepEqual(report.pushed, [])
+})
+
+test('a folder with images opened where image files cannot be read stays as it is', async () => {
+	withImages()
+	await sync()
+	const before = files.store.get(ENTRY)
+	delete files.readBytes
+	delete files.writeBytes
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual([report.pushed, report.updated, report.failures], [[], [], []])
+	assert.equal(files.store.get(ENTRY), before)
+	assert.ok(!server.calls.some(([name]) => /^update|^setCover|^uploadImage/.test(name)))
+})
+
+test('one image file cannot stand in two places of an entry', async () => {
+	withImages()
+	await sync()
+	edit(ENTRY, ({ meta, body }) => ({
+		meta: { ...meta, images: { ...meta.images, Portrait: '[[Nemo.webp]]' } },
+		body,
+	}))
+	server.calls.length = 0
+	const report = await sync()
+	assert.match(report.failures.join(), /"Nemo.webp" is already another image of this entry/)
+	assert.ok(!server.calls.some(([name]) => name === 'updateEncyclopediaEntry'))
+	assert.equal(note(ENTRY).meta.images.Portrait, '[[Nemo.webp]]')
+})
+
+test('a story cover takes no AI disclosure line', async () => {
+	withImages()
+	await sync()
+	edit('Stories/Balance/Story.md', ({ meta, body }) => ({
+		meta: { ...meta, ai_images: { 'Story.webp': 'image-model' } },
+		body,
+	}))
+	const report = await sync()
+	assert.match(report.failures.join(), /keeps no AI disclosure for a story cover/)
+})
+
+test('an entry moved to a folder that has a file of the same name keeps its own image', async () => {
+	withImages()
+	await sync()
+	files.store.set('Encyclopedia/Places/Nemo.webp', bytesOf('someone else'))
+	server.state.entry.categoryTitle = 'Places'
+	server.state.entry.version = 'ev-moved'
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	assert.ok(!server.calls.some(([name]) => name === 'uploadImage'))
+	assert.equal(text('Encyclopedia/Places/Nemo.webp'), 'someone else')
+	const moved = note('Encyclopedia/Places/Nemo.md').meta
+	assert.equal(moved.cover, '[[Nemo 2.webp]]')
+	assert.equal(text('Encyclopedia/Places/Nemo 2.webp'), 'nemo')
+	assert.equal(moved.lu_images['Nemo 2.webp'].id, 'img-nemo')
 })

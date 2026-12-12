@@ -185,6 +185,15 @@ const IMAGE_TYPES: Record<string, string> = {
 	jpeg: 'image/jpeg',
 	webp: 'image/webp',
 }
+/** The type the bytes themselves show; Literary Universe checks them, not the name. */
+const imageType = (bytes: Uint8Array) =>
+	bytes[0] === 0x89 && bytes[1] === 0x50
+		? 'image/png'
+		: bytes[0] === 0xff && bytes[1] === 0xd8
+			? 'image/jpeg'
+			: bytes[0] === 0x52 && bytes[8] === 0x57
+				? 'image/webp'
+				: undefined
 const extension = (name: string) =>
 	/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? ''
 const imageStates = (meta: Meta) =>
@@ -197,6 +206,27 @@ const online = (state?: ImageState) => state?.id ?? state?.url
 /** A file named alone sits beside its note; a path counts from the folder's root. */
 const imagePath = (note: { path: string }, file: string) =>
 	file.includes('/') ? file : join(dirname(note.path), file)
+/** Names an image file anew wherever the note names it. */
+function renameImage(meta: Meta, from: string, to: string) {
+	const rekey = (value: unknown) =>
+		value &&
+		Object.fromEntries(
+			Object.entries(value as Meta).map(([key, item]) => [
+				key === from ? to : key,
+				item,
+			]),
+		)
+	if (unlink(meta.cover) === from) meta.cover = link(to)
+	if (meta.images)
+		meta.images = Object.fromEntries(
+			Object.entries(meta.images as Meta).map(([title, file]) => [
+				title,
+				unlink(file) === from ? link(to) : file,
+			]),
+		)
+	if (meta.ai_images) meta.ai_images = rekey(meta.ai_images)
+	if (meta.lu_images) meta.lu_images = rekey(meta.lu_images)
+}
 /** The bytes last synced stay known while the file still holds the same online image. */
 function keepSynced(meta: Meta, known: Record<string, ImageState>) {
 	for (const [file, state] of Object.entries(imageStates(meta)))
@@ -555,13 +585,16 @@ class Sync {
 		// The note's images follow it to another folder.
 		for (const file of Object.keys(imageStates(note.meta))) {
 			const from = imagePath(note, file)
-			const to = imagePath({ path: target }, file)
-			if (
-				from !== to &&
-				(await this.o.files.exists(from)) &&
-				!(await this.o.files.exists(to))
-			)
-				await this.o.files.rename(from, to)
+			let to = imagePath({ path: target }, file)
+			if (from === to || !(await this.o.files.exists(from))) continue
+			// A file of that name already there is another image: this one goes beside it.
+			let name = file
+			for (let count = 2; await this.o.files.exists(to); count++) {
+				name = file.replace(/(\.[^.]*)?$/, ` ${count}$1`)
+				to = imagePath({ path: target }, name)
+			}
+			await this.o.files.rename(from, to)
+			if (name !== file) renameImage(note.meta, file, name)
 		}
 		note.path = target
 	}
@@ -678,6 +711,11 @@ class Sync {
 		const shown = Object.fromEntries(
 			Object.entries(server.meta).filter(([name]) => !name.startsWith('lu_')),
 		)
+		// The files here are the author's; the copy says where the other images are.
+		const urls = Object.entries(imageStates(server.meta)).map(
+			([file, state]) => [file, state.url],
+		)
+		if (urls.length) shown.online_images = Object.fromEntries(urls)
 		await this.o.files.write(copy, render(this.o.yaml, shown, server.body))
 		// Rebase on the server version; the note waits while the copy exists.
 		note.meta = { ...note.meta, lu_version: server.version, lu_conflict: copy }
@@ -748,7 +786,8 @@ class Sync {
 		base: string,
 		images: OnlineImage[],
 	): Promise<Meta> {
-		if (!this.images) return {}
+		// A host without image files takes part only where another host began.
+		if (!this.images && !prior?.meta.lu_images) return {}
 		const known = imageStates(prior?.meta ?? {})
 		const fields = Object.fromEntries(imageFields(prior?.meta ?? {}))
 		let cover: string | undefined
@@ -763,7 +802,7 @@ class Sync {
 					: fields[image.field]) ||
 				Object.keys(known).find((name) => online(known[name]) === identity)
 			if (!file) {
-				const type = extension(new URL(image.url).pathname)
+				const type = extension(new URL(image.url, 'https://x.invalid').pathname)
 				const name =
 					image.field === undefined
 						? base
@@ -814,6 +853,8 @@ class Sync {
 			...imageFields(note.meta),
 		]
 		if (!named.length && !note.meta.ai_images) return []
+		// Without image files, `cover` is the author's own property unless synced as one.
+		if (!this.images && !note.meta.lu_images) return []
 		const tokens = []
 		for (const [role, file] of named)
 			tokens.push([role, file, await this.imageToken(note, file)])
@@ -826,11 +867,12 @@ class Sync {
 	 */
 	async pullImages(note: Note, known: Record<string, ImageState>) {
 		const { writeBytes } = this.o.files
-		if (!this.images || !writeBytes) return
 		const states = imageStates(note.meta)
 		const before = JSON.stringify(states)
 		keepSynced(note.meta, known)
-		for (const [file, state] of Object.entries(states)) {
+		// A host without image files keeps the record and fetches nothing.
+		for (const [file, state] of Object.entries(writeBytes ? states : {})) {
+			if (!this.images || !writeBytes) break
 			const path = imagePath(note, file)
 			const here = await this.o.files.exists(path)
 			if ((state.sha && here) || !state.url) continue
@@ -855,7 +897,7 @@ class Sync {
 			)
 		if (this.o.prepareImage && !cover)
 			return this.o.prepareImage(bytes, 'encyclopedia-image')
-		const type = IMAGE_TYPES[extension(file)]
+		const type = imageType(bytes)
 		if (!type)
 			throw new LiteraryUniverseApiError(
 				'BAD_USER_INPUT',
@@ -868,6 +910,11 @@ class Sync {
 	async pushCover(kind: 'story' | 'universe', note: Note, id: string) {
 		const file = unlink(note.meta.cover)
 		if (!file || !this.images) return
+		if (note.meta.ai_images)
+			throw new LiteraryUniverseApiError(
+				'BAD_USER_INPUT',
+				`Literary Universe keeps no AI disclosure for a ${kind} cover; remove ai_images from this note`,
+			)
 		const token = await this.imageToken(note, file)
 		if (token === 'missing')
 			throw new LiteraryUniverseApiError(
@@ -877,10 +924,9 @@ class Sync {
 		if (!token.startsWith('local:')) return
 		const image = await this.readImage(note, file, true)
 		const cover = await this.o.client.setCover({ kind, id, ...image })
-		note.meta.lu_images = {
-			...imageStates(note.meta),
-			[file]: { url: cover.url, sha: token.slice(6) },
-		}
+		// The cover is the one image of a story or universe: an earlier file's
+		// record goes, so that file is not fetched again.
+		note.meta.lu_images = { [file]: { url: cover.url, sha: token.slice(6) } }
 	}
 
 	/**
@@ -892,8 +938,13 @@ class Sync {
 		const sent: Record<string, ImageState> = {}
 		const ai = (note.meta.ai_images ?? {}) as Record<string, unknown>
 		const states = imageStates(note.meta)
+		const placed = [
+			current?.cover?.fileId,
+			...(current?.fields ?? []).map((field) => field.image?.fileId),
+		]
 		const named = async (
 			file: string,
+			place: string,
 			server?: { fileId?: string | null; aiModel?: string | null } | null,
 		) => {
 			const token = await this.imageToken(note, file)
@@ -905,7 +956,16 @@ class Sync {
 					...image,
 					purpose: 'encyclopedia-image',
 					targetId: entryId,
-					operationId: sha,
+					// What is sent and where it goes: the same file in a second
+					// place, or fitted anew, is another upload.
+					operationId: await sha256(
+						[
+							place,
+							await sha256(image.bytes),
+							image.type,
+							image.policyVersion,
+						].join('\n'),
+					),
 				})
 				sent[file] = { id: fileId, url, sha }
 				return { fileId, aiModel }
@@ -916,6 +976,18 @@ class Sync {
 					`The image "${file}" is not in the folder`,
 				)
 			const id = states[file]?.id
+			// An upload has one place on its entry: Literary Universe deletes the
+			// file when that place gives it up.
+			if (id && id !== server?.fileId && placed.includes(id))
+				throw new LiteraryUniverseApiError(
+					'BAD_USER_INPUT',
+					`"${file}" is already another image of this entry; copy it under another name to use it here too`,
+				)
+			if (states[file] && !id && aiModel && aiModel !== server?.aiModel)
+				throw new LiteraryUniverseApiError(
+					'BAD_USER_INPUT',
+					`"${file}" was added before images had file IDs, so its AI disclosure cannot change from here; set it on Literary Universe or replace the file`,
+				)
 			return id &&
 				id === server?.fileId &&
 				aiModel &&
@@ -925,7 +997,9 @@ class Sync {
 		}
 		if (!this.images) return { changes: {}, sent }
 		const cover = unlink(note.meta.cover)
-		const changed = cover ? await named(cover, current?.cover) : undefined
+		const changed = cover
+			? await named(cover, 'cover', current?.cover)
+			: undefined
 		const fields = []
 		for (const [title, file] of imageFields(note.meta)) {
 			const field = current?.fields.find(
@@ -933,7 +1007,11 @@ class Sync {
 					item.type === 'image' &&
 					item.title.trim().toLowerCase() === title.trim().toLowerCase(),
 			)
-			const image = await named(file, field?.image)
+			const image = await named(
+				file,
+				`field ${title.trim().toLowerCase()}`,
+				field?.image,
+			)
 			if (image) fields.push({ title, ...image })
 		}
 		return {
@@ -1331,7 +1409,14 @@ class Sync {
 				if (
 					note &&
 					!note.meta.lu_conflict &&
-					str(note.meta.lu_version) === edition.version
+					str(note.meta.lu_version) === edition.version &&
+					// A folder synced before images were files has the version, not the images.
+					!(
+						this.images &&
+						original &&
+						header.hasImages &&
+						!note.meta.lu_images
+					)
 				) {
 					// A release leaves the draft alone; refresh only `lu_released`.
 					const revisions = Object.values(
@@ -1644,7 +1729,10 @@ class Sync {
 			(await hasher({ path: note.path, meta, body: (body ?? '').trim() })) === hash
 				? version
 				: note.meta.lu_version
+		// The cover goes first: a refused image leaves the text unsent too, and
+		// both go together once the image is right.
 		if (kind === 'story') {
+			await this.pushCover('story', note, id)
 			await client.updateStory({
 				storyId: id,
 				expectedVersion,
@@ -1660,7 +1748,6 @@ class Sync {
 					aiModel,
 				},
 			})
-			await this.pushCover('story', note, id)
 			hash = await hasher(note)
 			const story = await client.story({ id })
 			if (story)
@@ -1670,6 +1757,7 @@ class Sync {
 					story.version,
 				)
 		} else if (kind === 'universe') {
+			await this.pushCover('universe', note, id)
 			await client.updateUniverse({
 				universeId: id,
 				expectedVersion,
@@ -1682,7 +1770,6 @@ class Sync {
 					aiModel,
 				},
 			})
-			await this.pushCover('universe', note, id)
 			hash = await hasher(note)
 			const universe = await client.universe({ id })
 			if (universe)

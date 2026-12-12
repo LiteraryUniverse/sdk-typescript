@@ -168,7 +168,10 @@ export type AuthorEncyclopediaTimeFieldInput = {
 /** An image field by its title; a new title adds a public image field. */
 export type AuthorEncyclopediaImageFieldInput = {
   title: string;
-  /** An encyclopedia-image upload for an entry of the same universe; null empties the field. */
+  /**
+   * Always given: an encyclopedia-image upload made for this entry and used
+   * nowhere else on it, or null to empty the field.
+   */
   fileId?: string | number | null | undefined;
   /** The AI model that made the image; readers see the disclosure. Leave it out for an image made by hand. */
   aiModel?: string | null | undefined;
@@ -187,9 +190,13 @@ export type AuthorEncyclopediaEntryChangesInput = {
   summary?: string | null | undefined;
   fields?: Array<AuthorEncyclopediaTextFieldInput> | null | undefined;
   timeFields?: Array<AuthorEncyclopediaTimeFieldInput> | null | undefined;
-  /** An encyclopedia-image upload for an entry of the same universe; null removes the cover. Leave it out to keep the cover. */
+  /**
+   * An encyclopedia-image upload made for this entry and used nowhere else on it;
+   * null removes the cover. Leave it out to keep the cover. A new entry gets its
+   * images with an update, once it has the ID uploads are made for.
+   */
   coverFileId?: string | number | null | undefined;
-  /** The AI model that made the cover; readers see the disclosure. */
+  /** The AI model that made the cover named in coverFileId; readers see the disclosure. */
   coverAiModel?: string | null | undefined;
   /** Image fields left out keep their image. */
   imageFields?: Array<AuthorEncyclopediaImageFieldInput> | null | undefined;
@@ -212,12 +219,6 @@ export type AuthorEncyclopediaEntryCreateInput = {
   summary?: string | null | undefined;
   fields?: Array<AuthorEncyclopediaTextFieldInput> | null | undefined;
   timeFields?: Array<AuthorEncyclopediaTimeFieldInput> | null | undefined;
-  /** An encyclopedia-image upload for an entry of the same universe; null removes the cover. Leave it out to keep the cover. */
-  coverFileId?: string | number | null | undefined;
-  /** The AI model that made the cover; readers see the disclosure. */
-  coverAiModel?: string | null | undefined;
-  /** Image fields left out keep their image. */
-  imageFields?: Array<AuthorEncyclopediaImageFieldInput> | null | undefined;
   /**
    * The AI model that wrote this text, such as claude-opus-5-5. Marks the entry
    * and the fields written here as AI-generated; readers see the disclosure.
@@ -643,7 +644,7 @@ export type LuEncyclopediaEntriesQueryVariables = Exact<{
 }>;
 
 
-export type LuEncyclopediaEntriesQuery = { result: { nodes: Array<{ id: string, universeId: string, name: string, categoryId: string, categoryTitle: string | null, language: string, wip: boolean, publishedAt: string | null, updatedAt: string | null, translations: Array<string>, editions: Array<{ language: string, version: string, releasedRevision: number | null }> }>, pageInfo: { endCursor: string | null, hasNextPage: boolean } } };
+export type LuEncyclopediaEntriesQuery = { result: { nodes: Array<{ id: string, universeId: string, name: string, categoryId: string, categoryTitle: string | null, language: string, wip: boolean, publishedAt: string | null, updatedAt: string | null, translations: Array<string>, hasImages: boolean, editions: Array<{ language: string, version: string, releasedRevision: number | null }> }>, pageInfo: { endCursor: string | null, hasNextPage: boolean } } };
 
 export type LuEncyclopediaEntryQueryVariables = Exact<{
   id: string | number;
@@ -943,7 +944,7 @@ export const LuRenameChapterDocument = "mutation LuRenameChapter($input: AuthorC
 export const LuRemoveChapterDocument = "mutation LuRemoveChapter($input: AuthorChapterRemoveInput!) {\n  result: removeAuthorChapter(input: $input) {\n    id\n    storyId\n  }\n}" as const
 export const LuReorderChaptersDocument = "mutation LuReorderChapters($input: AuthorChapterReorderInput!) {\n  result: reorderAuthorChapters(input: $input) {\n    storyId\n    chapterIds\n  }\n}" as const
 export const LuUpdateUniverseDocument = "mutation LuUpdateUniverse($universeId: ID!, $input: AuthorUniverseUpdateInput!, $expectedVersion: String) {\n  result: updateAuthorUniverse(\n    universeId: $universeId\n    input: $input\n    expectedVersion: $expectedVersion\n  ) {\n    id\n    title\n    slug\n    language\n    organizationId\n    createdAt\n    updatedAt\n    publishedAt\n    privateAt\n    state\n  }\n}" as const
-export const LuEncyclopediaEntriesDocument = "query LuEncyclopediaEntries($universeId: ID!, $first: Int, $after: String) {\n  result: authorEncyclopediaEntries(\n    universeId: $universeId\n    first: $first\n    after: $after\n  ) {\n    nodes {\n      id\n      universeId\n      name\n      categoryId\n      categoryTitle\n      language\n      wip\n      publishedAt\n      updatedAt\n      translations\n      editions {\n        language\n        version\n        releasedRevision\n      }\n    }\n    pageInfo {\n      endCursor\n      hasNextPage\n    }\n  }\n}" as const
+export const LuEncyclopediaEntriesDocument = "query LuEncyclopediaEntries($universeId: ID!, $first: Int, $after: String) {\n  result: authorEncyclopediaEntries(\n    universeId: $universeId\n    first: $first\n    after: $after\n  ) {\n    nodes {\n      id\n      universeId\n      name\n      categoryId\n      categoryTitle\n      language\n      wip\n      publishedAt\n      updatedAt\n      translations\n      hasImages\n      editions {\n        language\n        version\n        releasedRevision\n      }\n    }\n    pageInfo {\n      endCursor\n      hasNextPage\n    }\n  }\n}" as const
 export const LuEncyclopediaEntryDocument = "query LuEncyclopediaEntry($id: ID!, $language: Locale) {\n  result: authorEncyclopediaEntry(id: $id, language: $language) {\n    id\n    universeId\n    name\n    categoryId\n    categoryTitle\n    language\n    wip\n    publishedAt\n    updatedAt\n    translations\n    pronunciation\n    tags\n    summary\n    cover {\n      fileId\n      url\n      isAIGenerated\n      aiModel\n    }\n    parent {\n      id\n      name\n    }\n    related {\n      id\n      name\n    }\n    fields {\n      id\n      title\n      type\n      private\n      text\n      image {\n        fileId\n        url\n        isAIGenerated\n        aiModel\n      }\n      isAIGenerated\n      aiModel\n    }\n    isAIGenerated\n    aiModel\n    version\n    editions {\n      language\n      version\n    }\n    released {\n      language\n      audience\n      revision\n      publishedAt\n      version\n    }\n  }\n}" as const
 export const LuCreateEncyclopediaEntryDocument = "mutation LuCreateEncyclopediaEntry($input: AuthorEncyclopediaEntryCreateInput!) {\n  result: createAuthorEncyclopediaEntry(input: $input) {\n    id\n    universeId\n    name\n    categoryId\n    categoryTitle\n    language\n    wip\n    publishedAt\n    updatedAt\n    translations\n    pronunciation\n    tags\n    summary\n    cover {\n      fileId\n      url\n      isAIGenerated\n      aiModel\n    }\n    parent {\n      id\n      name\n    }\n    related {\n      id\n      name\n    }\n    fields {\n      id\n      title\n      type\n      private\n      text\n      image {\n        fileId\n        url\n        isAIGenerated\n        aiModel\n      }\n      isAIGenerated\n      aiModel\n    }\n    isAIGenerated\n    aiModel\n    version\n    editions {\n      language\n      version\n    }\n    released {\n      language\n      audience\n      revision\n      publishedAt\n      version\n    }\n  }\n}" as const
 export const LuUpdateEncyclopediaEntryDocument = "mutation LuUpdateEncyclopediaEntry($id: ID!, $changes: AuthorEncyclopediaEntryChangesInput!, $expectedVersion: String) {\n  result: updateAuthorEncyclopediaEntry(\n    id: $id\n    changes: $changes\n    expectedVersion: $expectedVersion\n  ) {\n    id\n    universeId\n    name\n    categoryId\n    categoryTitle\n    language\n    wip\n    publishedAt\n    updatedAt\n    translations\n    pronunciation\n    tags\n    summary\n    cover {\n      fileId\n      url\n      isAIGenerated\n      aiModel\n    }\n    parent {\n      id\n      name\n    }\n    related {\n      id\n      name\n    }\n    fields {\n      id\n      title\n      type\n      private\n      text\n      image {\n        fileId\n        url\n        isAIGenerated\n        aiModel\n      }\n      isAIGenerated\n      aiModel\n    }\n    isAIGenerated\n    aiModel\n    version\n    editions {\n      language\n      version\n    }\n    released {\n      language\n      audience\n      revision\n      publishedAt\n      version\n    }\n  }\n}" as const

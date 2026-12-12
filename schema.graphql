@@ -800,6 +800,9 @@ type AuthorEncyclopediaEntryHeader {
   """Languages the entry has besides its original."""
   translations: [Locale!]!
 
+  """Whether the entry has a cover or an image in a field."""
+  hasImages: Boolean!
+
   """The original and each translation with its current version."""
   editions: [AuthorEncyclopediaEdition!]!
 }
@@ -931,7 +934,8 @@ input AuthorEncyclopediaImageFieldInput {
   title: String!
 
   """
-  An encyclopedia-image upload for an entry of the same universe; null empties the field.
+  Always given: an encyclopedia-image upload made for this entry and used
+  nowhere else on it, or null to empty the field.
   """
   fileId: ID
 
@@ -957,11 +961,15 @@ input AuthorEncyclopediaEntryChangesInput {
   timeFields: [AuthorEncyclopediaTimeFieldInput!]
 
   """
-  An encyclopedia-image upload for an entry of the same universe; null removes the cover. Leave it out to keep the cover.
+  An encyclopedia-image upload made for this entry and used nowhere else on it;
+  null removes the cover. Leave it out to keep the cover. A new entry gets its
+  images with an update, once it has the ID uploads are made for.
   """
   coverFileId: ID
 
-  """The AI model that made the cover; readers see the disclosure."""
+  """
+  The AI model that made the cover named in coverFileId; readers see the disclosure.
+  """
   coverAiModel: String
 
   """Image fields left out keep their image."""
@@ -992,17 +1000,6 @@ input AuthorEncyclopediaEntryCreateInput {
   summary: String
   fields: [AuthorEncyclopediaTextFieldInput!]
   timeFields: [AuthorEncyclopediaTimeFieldInput!]
-
-  """
-  An encyclopedia-image upload for an entry of the same universe; null removes the cover. Leave it out to keep the cover.
-  """
-  coverFileId: ID
-
-  """The AI model that made the cover; readers see the disclosure."""
-  coverAiModel: String
-
-  """Image fields left out keep their image."""
-  imageFields: [AuthorEncyclopediaImageFieldInput!]
 
   """
   The AI model that wrote this text, such as claude-opus-5-5. Marks the entry
