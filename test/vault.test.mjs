@@ -1565,3 +1565,109 @@ test('an AI disclosure that names no image of the note is refused', async () => 
 	const report = await sync()
 	assert.match(report.failures.join(), /ai_images names "Renamed map.png", which no cover or images line names/)
 })
+
+/** Replaces the entry's cover on the server, as an edit on the site would. */
+function replaceCoverOnline(fileId = 'img-new') {
+	const { state, client } = server
+	const url = 'https://img.example/new.webp'
+	state.entry.cover = { fileId, url, isAIGenerated: false, aiModel: null }
+	state.entry.version = `${state.entry.version}+`
+	const download = client.downloadImage
+	client.downloadImage = async (from) =>
+		from === url ? { bytes: bytesOf('new'), type: 'image/webp' } : download(from)
+}
+
+test('an image edited here after a sync that could not read image files is not written over', async () => {
+	withImages()
+	await sync()
+	replaceCoverOnline()
+	const { readBytes, writeBytes } = files
+	delete files.readBytes
+	delete files.writeBytes
+	assert.deepEqual((await sync()).failures, [])
+	Object.assign(files, { readBytes, writeBytes })
+	files.store.set('Encyclopedia/Characters/Nemo.webp', bytesOf('painted'))
+	const report = await sync()
+	assert.match(report.failures.join(), /"Nemo.webp" changed here and on Literary Universe/)
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'painted')
+	// Renamed, the author's file stays and the online image arrives.
+	files.store.set('Encyclopedia/Characters/painted.webp', files.store.get('Encyclopedia/Characters/Nemo.webp'))
+	files.store.delete('Encyclopedia/Characters/Nemo.webp')
+	assert.deepEqual((await sync()).failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'new')
+	assert.equal(text('Encyclopedia/Characters/painted.webp'), 'painted')
+	const again = await sync()
+	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
+})
+
+test('an image replaced online is fetched after a sync that could not read image files', async () => {
+	withImages()
+	await sync()
+	replaceCoverOnline()
+	const { readBytes, writeBytes } = files
+	delete files.readBytes
+	delete files.writeBytes
+	await sync()
+	Object.assign(files, { readBytes, writeBytes })
+	assert.deepEqual((await sync()).failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'new')
+	assert.equal(note(ENTRY).meta.lu_images['Nemo.webp'].was, undefined)
+})
+
+test('a note whose images are refused sends nothing', async () => {
+	withImages()
+	await sync()
+	// Two lines for one field, read without its case.
+	files.store.set('Encyclopedia/Characters/second.png', pngOf('second'))
+	edit(ENTRY, ({ meta, body }) => ({
+		meta: { ...meta, images: { ...meta.images, map: '[[second.png]]' } },
+		body,
+	}))
+	server.calls.length = 0
+	let report = await sync()
+	assert.match(report.failures.join(), /images names the field "map" twice/)
+	// A list where a file name belongs, beside a text edit.
+	edit(ENTRY, ({ meta, body }) => ({ meta: { ...meta, images: { Map: ['Nemo - Map.png'] } }, body: `${body}\n\nMore.` }))
+	report = await sync()
+	assert.match(report.failures.join(), /images takes one/)
+	// A new note that names one file twice creates no entry.
+	files.store.set('Encyclopedia/Ships/Nautilus.png', pngOf('ship'))
+	files.store.set(
+		'Encyclopedia/Ships/Nautilus II.md',
+		`---\n${yaml.stringify({ lu_kind: 'entry', cover: '[[Nautilus.png]]', images: { Deck: '[[Nautilus.png]]' } })}\n---\n\nA submarine.\n`,
+	)
+	report = await sync()
+	assert.match(report.failures.join(), /"Nautilus.png" is named for two images/)
+	assert.ok(!server.calls.some(([name]) => /^create|^update|^uploadImage/.test(name)))
+})
+
+test('an image line deleted here comes back, with or without its AI line', async () => {
+	withImages()
+	await sync()
+	// `images:` left empty reads as null; the AI line of the deleted image stays.
+	edit(ENTRY, ({ meta, body }) => ({ meta: { ...meta, images: null }, body: `${body}\n\nMore.` }))
+	const report = await sync()
+	assert.deepEqual(report.failures, [])
+	assert.deepEqual(note(ENTRY).meta.images, { Map: '[[Nemo - Map.png]]' })
+	assert.deepEqual(note(ENTRY).meta.ai_images, { 'Nemo - Map.png': 'image-model' })
+})
+
+test('an image from before file IDs that changed online does not hold the text back', async () => {
+	withImages()
+	server.state.entry.cover.fileId = null
+	await sync()
+	edit(ENTRY, ({ meta, body }) => ({ meta, body: `${body}\n\nMine.` }))
+	replaceCoverOnline(null)
+	assert.equal((await sync()).conflicts.length, 1)
+	// The author keeps their text and deletes the copy.
+	files.store.delete('Encyclopedia/Characters/Nemo (Literary Universe).md')
+	server.calls.length = 0
+	const report = await sync()
+	assert.deepEqual([report.conflicts, report.failures], [[], []])
+	assert.ok(server.calls.some(([name]) => name === 'updateEncyclopediaEntry'))
+	// The file here was not edited, so the next sync fetches the new image.
+	assert.deepEqual((await sync()).failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'new')
+	const again = await sync()
+	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
+})

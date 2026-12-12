@@ -171,7 +171,8 @@ const unlink = (value: unknown) =>
 // --- Images ---
 
 /** What a note records of an image file it names: where it lives online and the bytes last synced. */
-type ImageState = { id?: string; url?: string; sha?: string }
+/** `was` is the digest of the file here while a newer online image waits to be fetched. */
+type ImageState = { id?: string; url?: string; sha?: string; was?: string }
 type OnlineImage = {
 	/** The image field's title; the cover has none. */
 	field?: string
@@ -229,9 +230,13 @@ function renameImage(meta: Meta, from: string, to: string) {
 }
 /** The bytes last synced stay known while the file still holds the same online image. */
 function keepSynced(meta: Meta, known: Record<string, ImageState>) {
-	for (const [file, state] of Object.entries(imageStates(meta)))
-		if (known[file]?.sha && online(known[file]) === online(state))
-			state.sha = known[file].sha
+	for (const [file, state] of Object.entries(imageStates(meta))) {
+		const prior = known[file]
+		if (prior?.sha && online(prior) === online(state)) state.sha = prior.sha
+		// The file here still holds the image last synced: its digest stays, so
+		// an edit made before the new one is fetched is not written over.
+		else if (prior?.sha ?? prior?.was) state.was = prior.sha ?? prior.was
+	}
 }
 
 /** Entry body: the summary, then a `## Title` section per text field. */
@@ -892,9 +897,16 @@ class Sync {
 			if ((state.sha && here) || !state.url) continue
 			const url = state.url
 			await this.attempt(path, async () => {
+				const mine = here && state.was && (await this.o.files.readBytes?.(path))
+				if (mine && (await sha256(mine)) !== state.was)
+					throw new LiteraryUniverseApiError(
+						'BAD_USER_INPUT',
+						`"${file}" changed here and on Literary Universe; rename your file to keep it, and the next sync fetches the online image`,
+					)
 				const { bytes } = await this.o.client.downloadImage(url)
 				await writeBytes(path, bytes)
 				state.sha = await sha256(bytes)
+				delete state.was
 				;(here ? this.report.updated : this.report.created).push(path)
 			})
 		}
@@ -957,29 +969,39 @@ class Sync {
 	}
 
 	/**
-	 * The image changes an entry note asks for: files new or changed here are
-	 * uploaded, and an image under a newly named model gets that disclosure. An
-	 * image the note no longer names stays on Literary Universe.
+	 * Checks the images an entry note names, before anything is sent: every
+	 * refusal comes here, so a note that is wrong in one place sends nothing.
 	 */
-	async entryImageChanges(note: Note, entryId: string, current?: Entry | null) {
-		const sent: Record<string, ImageState> = {}
+	async entryImagePlan(note: Note, current?: Entry | null) {
 		// A host without image files leaves alone what was never synced as images.
-		if (!this.images && !note.meta.lu_images) return { changes: {}, sent }
+		if (!this.images && !note.meta.lu_images) return
 		const invalid = (message: string): never => {
 			throw new LiteraryUniverseApiError('BAD_USER_INPUT', message)
 		}
+		const titled = (title: string) => title.trim().toLowerCase()
+		const map = note.meta.images
 		if (
-			note.meta.images !== undefined &&
-			(typeof note.meta.images !== 'object' ||
-				note.meta.images === null ||
-				Array.isArray(note.meta.images))
+			map != null &&
+			(typeof map !== 'object' ||
+				Array.isArray(map) ||
+				Object.values(map).some(
+					(file) => file != null && typeof file !== 'string',
+				))
 		)
 			invalid('images takes one "<field title>: [[file]]" line per image field')
+		const fields = imageFields(note.meta)
+		// Literary Universe reads a title without its case: two lines would
+		// name one field.
+		const again = fields.find(
+			([title], index) =>
+				fields.findIndex(([other]) => titled(other) === titled(title)) !== index,
+		)
+		if (again)
+			invalid(
+				`images names the field "${again[0]}" twice; give each image field one line`,
+			)
 		const cover = unlink(note.meta.cover)
-		const files = [
-			...(cover ? [cover] : []),
-			...imageFields(note.meta).map(([, file]) => file),
-		]
+		const files = [...(cover ? [cover] : []), ...fields.map(([, file]) => file)]
 		// One record per file: a file named twice would lose one of its two images.
 		const twice = files.find((file, index) => files.indexOf(file) !== index)
 		if (twice)
@@ -988,35 +1010,108 @@ class Sync {
 			)
 		const ai = Object.fromEntries(
 			Object.entries((note.meta.ai_images ?? {}) as Meta).map(
-				([file, model]) => [unlink(file), model],
+				([file, model]) => [unlink(file), str(model) || undefined],
 			),
 		)
-		// A disclosure that names no image would be dropped without a word.
-		const stray = Object.keys(ai).find((file) => !files.includes(file))
+		const states = imageStates(note.meta)
+		// A disclosure that names no image would be dropped without a word; one
+		// for a synced image whose line was deleted comes back with that line.
+		const stray = Object.keys(ai).find(
+			(file) => !files.includes(file) && !states[file],
+		)
 		if (stray)
 			invalid(
 				`ai_images names "${stray}", which no cover or images line names; name it there by its file name, or remove the line`,
 			)
-		const states = imageStates(note.meta)
-		const placed = [
-			current?.cover?.fileId,
-			...(current?.fields ?? []).map((field) => field.image?.fileId),
+		const held = [
+			current?.cover,
+			...(current?.fields ?? []).map((field) => field.image),
 		]
-		const named = async (
-			file: string,
-			place: string,
-			server?: {
-				fileId?: string | null
-				url?: string
-				aiModel?: string | null
-			} | null,
-		) => {
+		const places = [
+			...(cover
+				? [{ file: cover, title: undefined, place: 'cover', server: current?.cover }]
+				: []),
+			...fields.map(([title, file]) => ({
+				file,
+				title,
+				place: `field ${titled(title)}`,
+				server: current?.fields.find(
+					(item) => item.type === 'image' && titled(item.title) === titled(title),
+				)?.image,
+			})),
+		]
+		const plan = []
+		for (const { file, title, place, server } of places) {
 			const token = await this.imageToken(note, file)
-			const aiModel = str(ai[file]) || undefined
+			const aiModel = ai[file]
+			if (token === 'missing')
+				throw this.images
+					? new LiteraryUniverseApiError(
+							'BAD_USER_INPUT',
+							`The image "${file}" is not in the folder`,
+						)
+					: this.cannotSend(file)
 			if (token.startsWith('local:')) {
-				const image = await this.readImage(note, file)
-				const sha = token.slice(6)
-				const { fileId, url } = await this.o.client.uploadImage({
+				plan.push({
+					title,
+					place,
+					file,
+					aiModel,
+					sha: token.slice(6),
+					image: await this.readImage(note, file),
+				})
+				continue
+			}
+			const state = states[file]
+			const id = state?.id
+			// An upload has one place on its entry: Literary Universe deletes the
+			// file when that place gives it up.
+			if (
+				id &&
+				id !== server?.fileId &&
+				held.some((image) => image?.fileId === id)
+			)
+				invalid(
+					`"${file}" is already another image of this entry; copy it under another name to use it here too`,
+				)
+			// An image from before file IDs cannot be named in a write. One that
+			// changed on Literary Universe is neither a move nor a new disclosure.
+			if (
+				state &&
+				!id &&
+				(state.url === server?.url
+					? aiModel && aiModel !== server?.aiModel
+					: held.some((image) => image?.url === state.url))
+			)
+				invalid(
+					`"${file}" was added before images had file IDs: it cannot move to another place or change its AI disclosure from here; replace the file, or change it on Literary Universe`,
+				)
+			if (id && id === server?.fileId && aiModel && aiModel !== server.aiModel)
+				plan.push({ title, place, file, aiModel, fileId: id })
+		}
+		return plan
+	}
+
+	/**
+	 * The image changes an entry note asks for: files new or changed here are
+	 * uploaded, and an image under a newly named model gets that disclosure. An
+	 * image the note no longer names stays on Literary Universe.
+	 */
+	async entryImageChanges(
+		note: Note,
+		entryId: string,
+		current?: Entry | null,
+		plan?: Awaited<ReturnType<Sync['entryImagePlan']>>,
+	) {
+		plan ??= await this.entryImagePlan(note, current)
+		const sent: Record<string, ImageState> = {}
+		let cover: { fileId: string; aiModel?: string } | undefined
+		const fields = []
+		for (const { title, place, file, aiModel, image, sha, ...kept } of plan ??
+			[]) {
+			let { fileId } = kept
+			if (image) {
+				const uploaded = await this.o.client.uploadImage({
 					...image,
 					purpose: 'encyclopedia-image',
 					targetId: entryId,
@@ -1031,61 +1126,17 @@ class Sync {
 						].join('\n'),
 					),
 				})
-				sent[file] = { id: fileId, url, sha }
-				return { fileId, aiModel }
+				fileId = uploaded.fileId
+				sent[file] = { id: fileId, url: uploaded.url, sha }
 			}
-			if (token === 'missing')
-				throw this.images
-					? new LiteraryUniverseApiError(
-							'BAD_USER_INPUT',
-							`The image "${file}" is not in the folder`,
-						)
-					: this.cannotSend(file)
-			const id = states[file]?.id
-			// An upload has one place on its entry: Literary Universe deletes the
-			// file when that place gives it up.
-			if (id && id !== server?.fileId && placed.includes(id))
-				throw new LiteraryUniverseApiError(
-					'BAD_USER_INPUT',
-					`"${file}" is already another image of this entry; copy it under another name to use it here too`,
-				)
-			if (
-				states[file] &&
-				!id &&
-				(states[file].url !== server?.url ||
-					(aiModel && aiModel !== server?.aiModel))
-			)
-				invalid(
-					`"${file}" was added before images had file IDs: it cannot move to another place or change its AI disclosure from here; replace the file, or change it on Literary Universe`,
-				)
-			return id &&
-				id === server?.fileId &&
-				aiModel &&
-				aiModel !== server.aiModel
-				? { fileId: id, aiModel }
-				: undefined
-		}
-		const changed = cover
-			? await named(cover, 'cover', current?.cover)
-			: undefined
-		const fields = []
-		for (const [title, file] of imageFields(note.meta)) {
-			const field = current?.fields.find(
-				(item) =>
-					item.type === 'image' &&
-					item.title.trim().toLowerCase() === title.trim().toLowerCase(),
-			)
-			const image = await named(
-				file,
-				`field ${title.trim().toLowerCase()}`,
-				field?.image,
-			)
-			if (image) fields.push({ title, ...image })
+			if (!fileId) continue
+			if (title === undefined) cover = { fileId, aiModel }
+			else fields.push({ title, fileId, aiModel })
 		}
 		return {
 			changes: {
-				...(changed
-					? { coverFileId: changed.fileId, coverAiModel: changed.aiModel }
+				...(cover
+					? { coverFileId: cover.fileId, coverAiModel: cover.aiModel }
 					: {}),
 				...(fields.length ? { imageFields: fields } : {}),
 			},
@@ -2209,6 +2260,8 @@ class Sync {
 			refuseUnsafeSections(note.body, parsed.fields, [])
 			const name = str(note.meta.name) || basename(note.path)
 			const parent = unlink(note.meta.parent)
+			// A note whose images are refused creates nothing.
+			const plan = await this.entryImagePlan(note)
 			let entry = await client.createEncyclopediaEntry({
 				universeId: this.o.scope.universeId,
 				name,
@@ -2225,7 +2278,7 @@ class Sync {
 			let uploaded: Record<string, ImageState> = {}
 			let failure: unknown
 			try {
-				const images = await this.entryImageChanges(note, entry.id, entry)
+				const images = await this.entryImageChanges(note, entry.id, entry, plan)
 				if (Object.keys(images.changes).length)
 					entry = await client.updateEncyclopediaEntry({
 						id: entry.id,
