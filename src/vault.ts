@@ -988,7 +988,9 @@ class Sync {
 					(file) => file != null && typeof file !== 'string',
 				))
 		)
-			invalid('images takes one "<field title>: [[file]]" line per image field')
+			invalid(
+				'images takes one line per image field, with the file in quotes: <field title>: "[[file]]"',
+			)
 		const fields = imageFields(note.meta)
 		// Literary Universe reads a title without its case: two lines would
 		// name one field.
@@ -1014,14 +1016,35 @@ class Sync {
 			),
 		)
 		const states = imageStates(note.meta)
-		// A disclosure that names no image would be dropped without a word; one
-		// for a synced image whose line was deleted comes back with that line.
+		// A disclosure that names no image would be dropped without a word. One
+		// for a synced image whose line was deleted comes back with that line,
+		// unless a new file is named: that may be the same image under a new name.
 		const stray = Object.keys(ai).find(
-			(file) => !files.includes(file) && !states[file],
+			(file) =>
+				!files.includes(file) &&
+				!(states[file] && files.every((name) => states[name])),
 		)
 		if (stray)
 			invalid(
 				`ai_images names "${stray}", which no cover or images line names; name it there by its file name, or remove the line`,
+			)
+		// Literary Universe takes an image under a text field's title only where
+		// an image field of that title exists; it would refuse after the upload.
+		const stored = current?.fields ?? []
+		const sections = parseEntryBody(note.body).fields.map((field) =>
+			titled(field.title),
+		)
+		const clash = fields.find(
+			([title]) =>
+				!stored.some(
+					(item) => item.type === 'image' && titled(item.title) === titled(title),
+				) &&
+				(sections.includes(titled(title)) ||
+					stored.some((item) => titled(item.title) === titled(title))),
+		)
+		if (clash)
+			invalid(
+				`"${clash[0]}" is a text field of this entry; give the image another title`,
 			)
 		const held = [
 			current?.cover,

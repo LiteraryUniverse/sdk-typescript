@@ -1671,3 +1671,30 @@ test('an image from before file IDs that changed online does not hold the text b
 	const again = await sync()
 	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
 })
+
+test('a renamed AI image keeps its disclosure or is refused', async () => {
+	withImages()
+	await sync()
+	files.store.set('Encyclopedia/Characters/Atlas.png', files.store.get('Encyclopedia/Characters/Nemo - Map.png'))
+	files.store.delete('Encyclopedia/Characters/Nemo - Map.png')
+	// The images line follows the rename; the ai_images key was forgotten.
+	edit(ENTRY, ({ meta, body }) => ({ meta: { ...meta, images: { Map: '[[Atlas.png]]' } }, body }))
+	server.calls.length = 0
+	const report = await sync()
+	assert.match(report.failures.join(), /ai_images names "Nemo - Map.png", which no cover or images line names/)
+	assert.ok(!server.calls.some(([name]) => /^update|^uploadImage/.test(name)))
+})
+
+test('an image under the title of a text section is refused before anything is sent', async () => {
+	withImages()
+	await sync()
+	files.store.set('Encyclopedia/Ships/ship.png', pngOf('ship'))
+	files.store.set(
+		'Encyclopedia/Ships/Nautilus II.md',
+		`---\n${yaml.stringify({ lu_kind: 'entry', images: { Deck: '[[ship.png]]' } })}\n---\n\nA submarine.\n\n## Deck\n\nTeak.\n`,
+	)
+	server.calls.length = 0
+	const report = await sync()
+	assert.match(report.failures.join(), /"Deck" is a text field of this entry/)
+	assert.ok(!server.calls.some(([name]) => /^create|^uploadImage/.test(name)))
+})
