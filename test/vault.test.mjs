@@ -1695,6 +1695,6 @@ test('an image under the title of a text section is refused before anything is s
 	)
 	server.calls.length = 0
 	const report = await sync()
-	assert.match(report.failures.join(), /"Deck" is a text field of this entry/)
+	assert.match(report.failures.join(), /"Deck" is another field of this entry/)
 	assert.ok(!server.calls.some(([name]) => /^create|^uploadImage/.test(name)))
 })

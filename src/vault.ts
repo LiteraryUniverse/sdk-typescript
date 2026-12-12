@@ -1044,7 +1044,7 @@ class Sync {
 		)
 		if (clash)
 			invalid(
-				`"${clash[0]}" is a text field of this entry; give the image another title`,
+				`"${clash[0]}" is another field of this entry; give the image another title`,
 			)
 		const held = [
 			current?.cover,
