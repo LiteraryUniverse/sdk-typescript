@@ -1458,7 +1458,8 @@ test('a file that arrives while its image downloads is not written over', async 
 	withImages()
 	const { downloadImage } = server.client
 	server.client.downloadImage = async (url) => {
-		files.store.set('Encyclopedia/Characters/Nemo.webp', bytesOf('mine'))
+		if (url.endsWith('/nemo.webp'))
+			files.store.set('Encyclopedia/Characters/Nemo.webp', bytesOf('mine'))
 		return downloadImage(url)
 	}
 	const report = await sync()
