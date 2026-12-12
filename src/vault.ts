@@ -897,10 +897,11 @@ class Sync {
 			if ((state.sha && here) || !state.url) continue
 			const url = state.url
 			await this.attempt(path, async () => {
-				const mine = here && (await this.o.files.readBytes?.(path))
-				const held = mine ? await sha256(mine) : undefined
 				const { bytes } = await this.o.client.downloadImage(url)
 				const sha = await sha256(bytes)
+				// Read after the download, so a file that arrived meanwhile counts.
+				const mine = await this.o.files.readBytes?.(path)
+				const held = mine ? await sha256(mine) : undefined
 				// A file is written over only while it holds the image last synced.
 				// One that was here before the image was ever fetched is the author's.
 				if (held && held !== sha && held !== state.was)
@@ -912,7 +913,7 @@ class Sync {
 					)
 				if (held !== sha) {
 					await writeBytes(path, bytes)
-					;(here ? this.report.updated : this.report.created).push(path)
+					;(mine ? this.report.updated : this.report.created).push(path)
 				}
 				state.sha = sha
 				delete state.was

@@ -1454,6 +1454,18 @@ test('a cover replaced along with the title goes before the details', async () =
 	assert.ok(sent.indexOf('setCover') < sent.indexOf('updateStory'))
 })
 
+test('a file that arrives while its image downloads is not written over', async () => {
+	withImages()
+	const { downloadImage } = server.client
+	server.client.downloadImage = async (url) => {
+		files.store.set('Encyclopedia/Characters/Nemo.webp', bytesOf('mine'))
+		return downloadImage(url)
+	}
+	const report = await sync()
+	assert.match(report.failures.join(), /"Nemo.webp" is in the folder already/)
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'mine')
+})
+
 test('a file put where a failed download left none is not written over', async () => {
 	withImages()
 	const { downloadImage } = server.client
