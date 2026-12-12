@@ -28,7 +28,7 @@ query LuStories($first: Int, $after: String, $organizationId: ID, $universeId: I
 }
 query LuStory($id: ID!) {
   result: authorStory(id: $id) {
-    id title slug language universeId organizationId createdAt updatedAt publishedAt privateAt state description authorsNotes
+    id title slug language universeId organizationId createdAt updatedAt publishedAt privateAt state description coverUrl authorsNotes
     genres tags rating license isAIGenerated aiModel version translations
   }
 }
@@ -40,7 +40,7 @@ query LuUniverses($first: Int, $after: String, $organizationId: ID) {
 }
 query LuUniverse($id: ID!) {
   result: authorUniverse(id: $id) {
-    id title slug language organizationId createdAt updatedAt publishedAt privateAt state description
+    id title slug language organizationId createdAt updatedAt publishedAt privateAt state description coverUrl
     genre rating license isAIGenerated aiModel version
     translations { language title description revision }
   }
@@ -126,7 +126,7 @@ mutation LuUpdateUniverse($universeId: ID!, $input: AuthorUniverseUpdateInput!, 
 }
 query LuEncyclopediaEntries($universeId: ID!, $first: Int, $after: String) {
   result: authorEncyclopediaEntries(universeId: $universeId, first: $first, after: $after) {
-    nodes { id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations editions { language version releasedRevision } }
+    nodes { id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations hasImages editions { language version releasedRevision } }
     pageInfo { endCursor hasNextPage }
   }
 }
@@ -134,9 +134,10 @@ query LuEncyclopediaEntry($id: ID!, $language: Locale) {
   result: authorEncyclopediaEntry(id: $id, language: $language) {
     id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations
     pronunciation tags summary
+    cover { fileId url isAIGenerated aiModel }
     parent { id name }
     related { id name }
-    fields { id title type private text isAIGenerated aiModel }
+    fields { id title type private text image { fileId url isAIGenerated aiModel } isAIGenerated aiModel }
     isAIGenerated aiModel version
     editions { language version }
     released { language audience revision publishedAt version }
@@ -146,9 +147,10 @@ mutation LuCreateEncyclopediaEntry($input: AuthorEncyclopediaEntryCreateInput!) 
   result: createAuthorEncyclopediaEntry(input: $input) {
     id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations
     pronunciation tags summary
+    cover { fileId url isAIGenerated aiModel }
     parent { id name }
     related { id name }
-    fields { id title type private text isAIGenerated aiModel }
+    fields { id title type private text image { fileId url isAIGenerated aiModel } isAIGenerated aiModel }
     isAIGenerated aiModel version
     editions { language version }
     released { language audience revision publishedAt version }
@@ -158,9 +160,10 @@ mutation LuUpdateEncyclopediaEntry($id: ID!, $changes: AuthorEncyclopediaEntryCh
   result: updateAuthorEncyclopediaEntry(id: $id, changes: $changes, expectedVersion: $expectedVersion) {
     id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations
     pronunciation tags summary
+    cover { fileId url isAIGenerated aiModel }
     parent { id name }
     related { id name }
-    fields { id title type private text isAIGenerated aiModel }
+    fields { id title type private text image { fileId url isAIGenerated aiModel } isAIGenerated aiModel }
     isAIGenerated aiModel version
     editions { language version }
     released { language audience revision publishedAt version }
@@ -170,9 +173,10 @@ mutation LuTranslateEncyclopediaEntry($input: AuthorEncyclopediaEntryTranslation
   result: translateAuthorEncyclopediaEntry(input: $input) {
     id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations
     pronunciation tags summary
+    cover { fileId url isAIGenerated aiModel }
     parent { id name }
     related { id name }
-    fields { id title type private text isAIGenerated aiModel }
+    fields { id title type private text image { fileId url isAIGenerated aiModel } isAIGenerated aiModel }
     isAIGenerated aiModel version
     editions { language version }
     released { language audience revision publishedAt version }
@@ -182,9 +186,10 @@ mutation LuSetEncyclopediaEntryPublication($id: ID!, $published: Boolean!) {
   result: setAuthorEncyclopediaEntryPublication(id: $id, published: $published) {
     id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations
     pronunciation tags summary
+    cover { fileId url isAIGenerated aiModel }
     parent { id name }
     related { id name }
-    fields { id title type private text isAIGenerated aiModel }
+    fields { id title type private text image { fileId url isAIGenerated aiModel } isAIGenerated aiModel }
     isAIGenerated aiModel version
     editions { language version }
     released { language audience revision publishedAt version }
@@ -194,9 +199,10 @@ mutation LuPublishEncyclopediaEntry($input: AuthorEncyclopediaEntryReleaseInput!
   result: publishAuthorEncyclopediaEntry(input: $input) {
     id universeId name categoryId categoryTitle language wip publishedAt updatedAt translations
     pronunciation tags summary
+    cover { fileId url isAIGenerated aiModel }
     parent { id name }
     related { id name }
-    fields { id title type private text isAIGenerated aiModel }
+    fields { id title type private text image { fileId url isAIGenerated aiModel } isAIGenerated aiModel }
     isAIGenerated aiModel version
     editions { language version }
     released { language audience revision publishedAt version }

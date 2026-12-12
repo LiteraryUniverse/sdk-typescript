@@ -383,6 +383,11 @@ type AuthorStory {
   privateAt: DateTime
   state: AuthorWorkState!
   description: String
+
+  """
+  The cover image; replace it by sending an image to api/stories/ID/cover.
+  """
+  coverUrl: String
   authorsNotes: JSON
 
   """The overview notes as Markdown; null without edit rights on the story."""
@@ -437,6 +442,11 @@ type AuthorUniverse {
   privateAt: DateTime
   state: AuthorWorkState!
   description: String
+
+  """
+  The cover image; replace it by sending an image to api/universes/ID/cover.
+  """
+  coverUrl: String
   genre: String
   rating: String
   license: String
@@ -790,6 +800,9 @@ type AuthorEncyclopediaEntryHeader {
   """Languages the entry has besides its original."""
   translations: [Locale!]!
 
+  """Whether the entry has a cover or an image in a field."""
+  hasImages: Boolean!
+
   """The original and each translation with its current version."""
   editions: [AuthorEncyclopediaEdition!]!
 }
@@ -833,6 +846,19 @@ type AuthorEncyclopediaLink {
   name: String!
 }
 
+"""An image stored on Literary Universe."""
+type AuthorImage {
+  """
+  Name it again where an input takes a file ID to keep this image; null for an image the API cannot name.
+  """
+  fileId: ID
+  url: String!
+
+  """Whether an AI model made the image; readers see the disclosure."""
+  isAIGenerated: Boolean!
+  aiModel: String
+}
+
 type AuthorEncyclopediaField {
   id: ID!
   title: String!
@@ -843,6 +869,9 @@ type AuthorEncyclopediaField {
   type: String!
   private: Boolean!
   text: String
+
+  """The image of an image field; null while it has none."""
+  image: AuthorImage
 
   """Whether an AI model wrote the text; readers see the disclosure."""
   isAIGenerated: Boolean!
@@ -865,6 +894,9 @@ type AuthorEncyclopediaEntry {
   pronunciation: String
   tags: [String!]!
   summary: String
+
+  """A translation without a cover of its own shows the original's."""
+  cover: AuthorImage
   parent: AuthorEncyclopediaLink
   related: [AuthorEncyclopediaLink!]!
   fields: [AuthorEncyclopediaField!]!
@@ -897,6 +929,22 @@ input AuthorEncyclopediaTimeFieldInput {
   value: String!
 }
 
+"""An image field by its title; a new title adds a public image field."""
+input AuthorEncyclopediaImageFieldInput {
+  title: String!
+
+  """
+  Always given: an encyclopedia-image upload made for this entry and used
+  nowhere else on it, or null to empty the field.
+  """
+  fileId: ID
+
+  """
+  The AI model that made the image; readers see the disclosure. Leave it out for an image made by hand.
+  """
+  aiModel: String
+}
+
 """Only the given values change. Entries are named by their names."""
 input AuthorEncyclopediaEntryChangesInput {
   name: String
@@ -911,6 +959,21 @@ input AuthorEncyclopediaEntryChangesInput {
   summary: String
   fields: [AuthorEncyclopediaTextFieldInput!]
   timeFields: [AuthorEncyclopediaTimeFieldInput!]
+
+  """
+  An encyclopedia-image upload made for this entry and used nowhere else on it;
+  null removes the cover. Leave it out to keep the cover. A new entry gets its
+  images with an update, once it has the ID uploads are made for.
+  """
+  coverFileId: ID
+
+  """
+  The AI model that made the cover named in coverFileId; readers see the disclosure.
+  """
+  coverAiModel: String
+
+  """Image fields left out keep their image."""
+  imageFields: [AuthorEncyclopediaImageFieldInput!]
 
   """
   The AI model that wrote this text, such as claude-opus-5-5. Marks the entry
