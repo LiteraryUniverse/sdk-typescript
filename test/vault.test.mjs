@@ -1428,10 +1428,55 @@ test('a replaced cover file is sent as the story cover', async () => {
 		server.calls.find(([name]) => name === 'setCover')[1],
 		{ kind: 'story', id: 's1', type: 'image/png' },
 	)
-	// The cover goes before the text, so a refused image leaves both unsent.
-	const sent = server.calls.map(([name]) => name)
-	assert.ok(sent.indexOf('setCover') < sent.indexOf('updateStory'))
+	// Only the cover changed, so the details are not sent: a cover artist
+	// may not change them.
+	assert.ok(!server.calls.some(([name]) => name === 'updateStory'))
 	assert.deepEqual(files.store.get('Stories/Balance/Story.webp'), png)
+	server.calls.length = 0
+	const again = await sync()
+	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])
+	assert.deepEqual(server.calls, [])
+})
+
+test('a cover replaced along with the title goes before the details', async () => {
+	withImages()
+	await sync()
+	files.store.set('Stories/Balance/Story.webp', pngOf('new cover'))
+	edit('Stories/Balance/Story.md', ({ meta, body }) => ({
+		meta: { ...meta, title: 'Balance, again' },
+		body,
+	}))
+	server.calls.length = 0
+	assert.deepEqual((await sync()).failures, [])
+	// A refused image leaves both unsent.
+	const sent = server.calls.map(([name]) => name)
+	assert.ok(sent.includes('updateStory'))
+	assert.ok(sent.indexOf('setCover') < sent.indexOf('updateStory'))
+})
+
+test('a file put where a failed download left none is not written over', async () => {
+	withImages()
+	const { downloadImage } = server.client
+	server.client.downloadImage = async () => {
+		throw new Error('offline')
+	}
+	assert.ok((await sync()).failures.length)
+	server.client.downloadImage = downloadImage
+	// The author's own files, under the names the note gave the images. One
+	// holds the very image.
+	files.store.set('Encyclopedia/Characters/Nemo.webp', bytesOf('mine'))
+	files.store.set('Encyclopedia/Characters/Nemo - Map.png', bytesOf('map'))
+	const report = await sync()
+	assert.match(report.failures.join(), /"Nemo.webp" is in the folder already/)
+	assert.equal(report.failures.length, 1)
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'mine')
+	assert.ok(note(ENTRY).meta.lu_images['Nemo - Map.png'].sha)
+	// Renamed, the author's file stays and the online image arrives.
+	files.store.set('Encyclopedia/Characters/mine.webp', files.store.get('Encyclopedia/Characters/Nemo.webp'))
+	files.store.delete('Encyclopedia/Characters/Nemo.webp')
+	assert.deepEqual((await sync()).failures, [])
+	assert.equal(text('Encyclopedia/Characters/Nemo.webp'), 'nemo')
+	assert.equal(text('Encyclopedia/Characters/mine.webp'), 'mine')
 	server.calls.length = 0
 	const again = await sync()
 	assert.deepEqual([again.pushed, again.updated, again.failures], [[], [], []])

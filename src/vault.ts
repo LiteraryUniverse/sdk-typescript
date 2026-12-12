@@ -897,17 +897,25 @@ class Sync {
 			if ((state.sha && here) || !state.url) continue
 			const url = state.url
 			await this.attempt(path, async () => {
-				const mine = here && state.was && (await this.o.files.readBytes?.(path))
-				if (mine && (await sha256(mine)) !== state.was)
+				const mine = here && (await this.o.files.readBytes?.(path))
+				const held = mine ? await sha256(mine) : undefined
+				const { bytes } = await this.o.client.downloadImage(url)
+				const sha = await sha256(bytes)
+				// A file is written over only while it holds the image last synced.
+				// One that was here before the image was ever fetched is the author's.
+				if (held && held !== sha && held !== state.was)
 					throw new LiteraryUniverseApiError(
 						'BAD_USER_INPUT',
-						`"${file}" changed here and on Literary Universe; rename your file to keep it, and the next sync fetches the online image`,
+						state.was
+							? `"${file}" changed here and on Literary Universe; rename your file to keep it, and the next sync fetches the online image`
+							: `"${file}" is in the folder already and is not the image on Literary Universe; rename your file to keep it, and the next sync fetches the online image`,
 					)
-				const { bytes } = await this.o.client.downloadImage(url)
-				await writeBytes(path, bytes)
-				state.sha = await sha256(bytes)
+				if (held !== sha) {
+					await writeBytes(path, bytes)
+					;(here ? this.report.updated : this.report.created).push(path)
+				}
+				state.sha = sha
 				delete state.was
-				;(here ? this.report.updated : this.report.created).push(path)
 			})
 		}
 		if (JSON.stringify(states) !== before) await this.save(note)
@@ -966,6 +974,7 @@ class Sync {
 		// The cover is the one image of a story or universe: an earlier file's
 		// record goes, so that file is not fetched again.
 		note.meta.lu_images = { [file]: { url: cover.url, sha: token.slice(6) } }
+		return true
 	}
 
 	/**
@@ -1879,35 +1888,44 @@ class Sync {
 		if (hash === note.meta.lu_hash) return
 		const expectedVersion = str(note.meta.lu_version) || undefined
 		/** The version read back, unless an edit on the site landed after the push. */
+		const holds = async (meta: Meta, body: string | null | undefined) =>
+			(await hasher({ path: note.path, meta, body: (body ?? '').trim() })) === hash
 		const readBack = async (
 			meta: Meta,
 			body: string | null | undefined,
 			version: string,
-		) =>
-			(await hasher({ path: note.path, meta, body: (body ?? '').trim() })) === hash
-				? version
-				: note.meta.lu_version
+		) => ((await holds(meta, body)) ? version : note.meta.lu_version)
 		// The cover goes first: a refused image leaves the text unsent too, and
-		// both go together once the image is right.
+		// both go together once the image is right. When only the cover changed,
+		// the details are not sent: a cover artist may not change them.
 		if (kind === 'story') {
-			await this.pushCover('story', note, id)
-			await client.updateStory({
-				storyId: id,
-				expectedVersion,
-				input: {
-					title: str(note.meta.title),
-					description: note.body,
-					...(list(note.meta.genres).length
-						? { genres: list(note.meta.genres) }
-						: {}),
-					tags: list(note.meta.tags),
-					...(note.meta.rating ? { rating: str(note.meta.rating) } : {}),
-					...(note.meta.license ? { license: str(note.meta.license) } : {}),
-					aiModel,
-				},
-			})
+			const sent = await this.pushCover('story', note, id)
 			hash = await hasher(note)
-			const story = await client.story({ id })
+			let story = sent ? await client.story({ id }) : null
+			if (
+				!story ||
+				!(await holds(
+					await this.storyMeta(story, dirname(note.path)),
+					story.description,
+				))
+			) {
+				await client.updateStory({
+					storyId: id,
+					expectedVersion,
+					input: {
+						title: str(note.meta.title),
+						description: note.body,
+						...(list(note.meta.genres).length
+							? { genres: list(note.meta.genres) }
+							: {}),
+						tags: list(note.meta.tags),
+						...(note.meta.rating ? { rating: str(note.meta.rating) } : {}),
+						...(note.meta.license ? { license: str(note.meta.license) } : {}),
+						aiModel,
+					},
+				})
+				story = await client.story({ id })
+			}
 			if (story)
 				note.meta.lu_version = await readBack(
 					await this.storyMeta(story, dirname(note.path)),
@@ -1915,21 +1933,30 @@ class Sync {
 					story.version,
 				)
 		} else if (kind === 'universe') {
-			await this.pushCover('universe', note, id)
-			await client.updateUniverse({
-				universeId: id,
-				expectedVersion,
-				input: {
-					title: str(note.meta.title),
-					description: note.body,
-					...(note.meta.genre ? { genre: str(note.meta.genre) } : {}),
-					...(note.meta.rating ? { rating: str(note.meta.rating) } : {}),
-					...(note.meta.license ? { license: str(note.meta.license) } : {}),
-					aiModel,
-				},
-			})
+			const sent = await this.pushCover('universe', note, id)
 			hash = await hasher(note)
-			const universe = await client.universe({ id })
+			let universe = sent ? await client.universe({ id }) : null
+			if (
+				!universe ||
+				!(await holds(
+					await this.universeMeta(universe, dirname(note.path)),
+					universe.description,
+				))
+			) {
+				await client.updateUniverse({
+					universeId: id,
+					expectedVersion,
+					input: {
+						title: str(note.meta.title),
+						description: note.body,
+						...(note.meta.genre ? { genre: str(note.meta.genre) } : {}),
+						...(note.meta.rating ? { rating: str(note.meta.rating) } : {}),
+						...(note.meta.license ? { license: str(note.meta.license) } : {}),
+						aiModel,
+					},
+				})
+				universe = await client.universe({ id })
+			}
 			if (universe)
 				note.meta.lu_version = await readBack(
 					await this.universeMeta(universe, dirname(note.path)),
@@ -1969,6 +1996,9 @@ class Sync {
 			note.meta = { ...note.meta, ...pulled.meta, lu_version: entry.version }
 			keepSynced(note.meta, known)
 			note.body = pulled.body
+			// ponytail: the hash reads the image files again, so one saved once more
+			// while it was being sent counts as synced until it next changes; hash
+			// with the digests as sent if that ever bites.
 			note.meta.lu_hash = await this.entryHash(note)
 			await this.record(note, sent)
 			this.report.pushed.push(note.path)
