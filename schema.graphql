@@ -95,7 +95,7 @@ type Query {
   authorSeries(universeId: ID!): [AuthorSeries!]!
 
   """
-  Blogs the credential may post to: personal, organization and delegated.
+  Blogs the credential may post to or manage: personal, organization, universe and delegated.
   """
   authorBlogs: [AuthorBlog!]!
 
@@ -288,10 +288,20 @@ type Mutation {
     """
     expectedVersion: String
   ): AuthorStoryHeader!
+
+  """
+  Open a universe's blog, its website, as the web editor does: for the
+  universe's team, on the universe owner's plan. It is public at once with its
+  seeded system pages; Contact and FAQ start as drafts. A universe that has a
+  blog already returns it.
+  """
+  createAuthorUniverseBlog(universeId: ID!): AuthorBlog!
   mutateAuthorBlog(input: AuthorBlogMutationInput!): AuthorBlogDocument!
 
   """
-  Create, edit, translate, publish or unpublish a blog post as the signed-in person.
+  Create, edit, translate, publish or unpublish a blog post as the signed-in
+  person. An organization key writes as its organization, which signs the posts
+  it creates, on its own blog and the blogs of the universes it owns.
   """
   mutateAuthorBlogPost(input: AuthorBlogPostMutationInput!): AuthorBlogDocument!
 
@@ -1138,7 +1148,7 @@ type AuthorBlog {
   """May create, edit, translate and publish posts."""
   canPost: Boolean!
 
-  """May edit pages and menus."""
+  """May edit pages (system pages included) and menus."""
   canManage: Boolean!
 }
 

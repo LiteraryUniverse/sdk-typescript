@@ -90,7 +90,7 @@ test('selectTools expands categories and names, dedupes, and rejects unknown ent
 	])
 	const all = selectTools(['all'])
 	assert.equal(all.length, Object.values(TOOL_CATEGORIES).flat().length)
-	assert.equal(all.length, 64)
+	assert.equal(all.length, 65)
 	assert.ok(defaults.includes('list-reading-lists'))
 	assert.ok(defaults.includes('save-reading-list'))
 	assert.throws(() => selectTools(['nope']), {
@@ -106,7 +106,7 @@ test('every registered tool carries a title and all four annotation hints', asyn
 		readLocalFile: async () => new Uint8Array([1]),
 	})
 	const { tools } = await client.listTools()
-	assert.equal(tools.length, 64)
+	assert.equal(tools.length, 65)
 	assert.deepEqual(
 		tools.map((tool) => tool.name).sort(),
 		[...registered].sort(),
@@ -620,6 +620,18 @@ test('blog post tools read Markdown per language and map writes to mutateAuthorB
 			},
 		],
 	)
+})
+
+test('create-universe-blog opens a universe website through createAuthorUniverseBlog', async () => {
+	const { call, sent } = await connect({ tools: ['blogs-write'] }, () =>
+		Response.json({
+			data: { result: { id: 'blog', type: 'universe', ownerId: 'universe', canPost: true, canManage: true } },
+		}),
+	)
+	const opened = await call('create-universe-blog', { universeId: 'universe' })
+	assert.equal(opened.structuredContent.id, 'blog')
+	assert.equal(sent[0].operationName, 'LuCreateUniverseBlog')
+	assert.deepEqual(sent[0].variables, { universeId: 'universe' })
 })
 
 test('publish-blog-post without confirm echoes the request and sends nothing', async () => {

@@ -760,6 +760,13 @@ export type LuBlogsQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type LuBlogsQuery = { result: Array<{ id: string, type: string, ownerId: string, name: string | null, slug: string | null, language: string | null, canPost: boolean, canManage: boolean }> };
 
+export type LuCreateUniverseBlogMutationVariables = Exact<{
+  universeId: string | number;
+}>;
+
+
+export type LuCreateUniverseBlogMutation = { result: { id: string, type: string, ownerId: string, name: string | null, slug: string | null, language: string | null, canPost: boolean, canManage: boolean } };
+
 export type LuBlogPostsQueryVariables = Exact<{
   blogId: string | number;
   first?: number | null | undefined;
@@ -989,6 +996,7 @@ export const LuBlogPagesDocument = "query LuBlogPages($blogId: ID!, $first: Int,
 export const LuBlogMenusDocument = "query LuBlogMenus($blogId: ID!) {\n  result: authorBlogMenus(blogId: $blogId) {\n    id\n    version\n    data\n  }\n}" as const
 export const LuMutateBlogDocument = "mutation LuMutateBlog($input: AuthorBlogMutationInput!) {\n  result: mutateAuthorBlog(input: $input) {\n    id\n    version\n    data\n  }\n}" as const
 export const LuBlogsDocument = "query LuBlogs {\n  result: authorBlogs {\n    id\n    type\n    ownerId\n    name\n    slug\n    language\n    canPost\n    canManage\n  }\n}" as const
+export const LuCreateUniverseBlogDocument = "mutation LuCreateUniverseBlog($universeId: ID!) {\n  result: createAuthorUniverseBlog(universeId: $universeId) {\n    id\n    type\n    ownerId\n    name\n    slug\n    language\n    canPost\n    canManage\n  }\n}" as const
 export const LuBlogPostsDocument = "query LuBlogPosts($blogId: ID!, $first: Int, $after: ID) {\n  result: authorBlogPosts(blogId: $blogId, first: $first, after: $after) {\n    id\n    version\n    data\n  }\n}" as const
 export const LuBlogPostDocument = "query LuBlogPost($id: ID!) {\n  result: authorBlogPost(id: $id) {\n    id\n    version\n    data\n  }\n}" as const
 export const LuMutateBlogPostDocument = "mutation LuMutateBlogPost($input: AuthorBlogPostMutationInput!) {\n  result: mutateAuthorBlogPost(input: $input) {\n    id\n    version\n    data\n  }\n}" as const

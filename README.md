@@ -603,7 +603,7 @@ Tools are grouped in categories; `tools` selects categories and/or tool names
 `comics-write` (comic, chapter, page and layer writes; `upload-comic-pages` and
 `replace-comic-page-image` take local paths, are registered only with
 `readLocalFile`, and need the optional `sharp` peer), `blogs` (`list-blogs`,
-`list-blog-posts`, `get-blog-post`), `blogs-write` (`create-blog-post`,
+`list-blog-posts`, `get-blog-post`), `blogs-write` (`create-universe-blog`, `create-blog-post`,
 `update-blog-post`, `translate-blog-post`), `images` (`set-cover` only with `readLocalFile`) and `docs` (`search-lu-docs`, `fetch-lu-docs`, usable without
 login; they read the site's `llms.txt` pages and help articles under `docsBaseUrl`). `selectTools`
 validates a selection without a server. Every tool carries a title, a zod input
@@ -641,14 +641,26 @@ await client.mutateBlog({
 ```
 
 Edits to published pages and saved menus are live immediately. A stale version
-fails with `VERSION_CONFLICT`; read again and review the changes. System pages,
-deletions, unpublishing and homepage changes remain web-editor actions.
+fails with `VERSION_CONFLICT`; read again and review the changes.
+`publishPage` with `published: false` unpublishes a page; unpublishing the page
+chosen as the homepage clears that choice, and the home section cannot be
+unpublished. System pages (About, News and the other seeded sections) take
+`savePage` for their title and intro; they keep their address and cannot be
+deleted. Deletions and homepage changes remain web-editor actions.
+
+`client.createUniverseBlog({universeId})` needs `blog:write` and opens a
+universe's blog as the web editor does: for the universe's team, on the universe
+owner's plan. The blog is public at once with its system pages; Contact and FAQ
+start as drafts. A universe that has a blog already returns it, so a retry is
+safe. Organization keys cannot open universe blogs.
 
 ## Blog posts
 
 `client.blogs()` lists the blogs the credential may post to (`canPost`) or
 manage (`canManage`): the personal blog, organization blogs where the person
-holds the blog post permission, and blogs delegated to them.
+holds the blog post permission, the blogs of universes they edit, and blogs
+delegated to them. An organization key lists its own organization blog and the
+blogs of the universes the organization owns.
 
 `client.blogPosts({blogId, first?, after?})` lists a blog's posts, drafts
 included, sorted by ID; `client.blogPost({id})` reads one. Each returns
@@ -657,7 +669,7 @@ are plain text and `markdown` renders each body (`i18n.<code>.markdown` for
 translations). Reads need `blog:read` and permission to post to that blog.
 
 `client.mutateBlogPost(input)` needs `blog:write` and runs the web editor's save
-as the signed-in person. `action` is `save` (without `postId` it creates a
+as the signed-in person, or for an organization key as the organization. `action` is `save` (without `postId` it creates a
 draft, with `expectedVersion: null`), `translate` (with `language`), `publish`
 (now, or at `publishAt`; a live post keeps its date) or `unpublish`. `post`
 takes `title`, `slug`, `intro`, the body as one of `markdown` and `content`
@@ -683,7 +695,14 @@ post, so a retried create never posts twice. A stale version fails with
 content Markdown cannot carry, or that is stored as HTML only, fail with
 `MARKDOWN_UNSUPPORTED`, and a `content` document with types the API does not
 know (blog widgets) fails with `CONTENT_UNSUPPORTED`. Slugs follow the web
-editor: up to 100 lowercase letters, digits, `-` and `_`. Organization
-keys can read their own organization blog's posts but not write them: a post
-is signed by a person. Fan-club tiers, podcasts and literary
-commentary stay in the web editor.
+editor: up to 100 lowercase letters, digits, `-` and `_`. Fan-club tiers,
+podcasts and literary commentary stay in the web editor.
+
+An organization key reads and writes the posts of its organization's own blog
+and of the blogs of the universes the organization owns. A post it creates is
+signed by the organization: the stored post carries `organizationId`, and
+readers see the organization as the byline, linked to its page. Its `author` is
+the account that holds the post and hears about its comments (the universe's
+owner, or the organization's owner on its own blog), as for works an
+organization key writes; the reader API's `BlogPost.author` is null for such a
+post. A post keeps the byline it was created with when anyone edits it.
