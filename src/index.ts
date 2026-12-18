@@ -33,6 +33,9 @@ import {
 	type LuBlogPostsQueryVariables,
 	LuBlogsDocument,
 	type LuBlogsQuery,
+	LuCreateUniverseBlogDocument,
+	type LuCreateUniverseBlogMutation,
+	type LuCreateUniverseBlogMutationVariables,
 	LuChaptersDocument,
 	type LuChaptersQuery,
 	type LuChaptersQueryVariables,
@@ -955,6 +958,19 @@ export class LiteraryUniverseClient {
 
 	blogs(options?: RequestOptions) {
 		return this.read<LuBlogsQuery>(LuBlogsDocument, 'LuBlogs', {}, options)
+	}
+
+	/** Opens a universe's blog; a universe that has one returns it, so a retry is safe. */
+	createUniverseBlog(
+		input: LuCreateUniverseBlogMutationVariables,
+		options?: RequestOptions,
+	) {
+		return this.read<LuCreateUniverseBlogMutation>(
+			LuCreateUniverseBlogDocument,
+			'LuCreateUniverseBlog',
+			input,
+			options,
+		)
 	}
 
 	blogPosts(input: LuBlogPostsQueryVariables, options?: RequestOptions) {

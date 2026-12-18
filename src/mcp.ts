@@ -1207,7 +1207,7 @@ const blogs: Record<string, Spec> = {
 	'list-blogs': tool({
 		title: 'List blogs',
 		description:
-			'Blogs this account may post to (canPost) or manage: personal, organization and delegated. The post tools need canPost.',
+			"Blogs this account may post to (canPost) or manage (canManage): personal, organization, universe and delegated. The post tools need canPost. A universe without a blog is missing here; create-universe-blog opens one.",
 		input: {},
 		annotations: READ,
 		run: async (client) => ({ blogs: await client.blogs() }),
@@ -1245,6 +1245,14 @@ const blogs: Record<string, Spec> = {
 }
 
 const blogsWrite: Record<string, Spec> = {
+	'create-universe-blog': tool({
+		title: 'Create universe blog',
+		description:
+			"Open a universe's blog, its website, after the author agrees: as in the web editor it goes public at once with its system pages (About, News and the others; Contact and FAQ start as drafts). For the universe's team, on the universe owner's plan; a universe that has a blog already returns it.",
+		input: { universeId: id.describe('From list-universes') },
+		annotations: WRITE,
+		run: (client, args) => client.createUniverseBlog(args),
+	}),
 	'create-blog-post': tool({
 		title: 'Create blog post',
 		description:
