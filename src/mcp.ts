@@ -805,6 +805,20 @@ const universes: Record<string, Spec> = {
 		annotations: READ,
 		run: (client, args) => client.encyclopediaEntry(args),
 	}),
+	'list-reading-lists': tool({
+		title: 'List universe reading lists',
+		description:
+			'Native story lists including private ones. Pass the last list ID as after for the next page.',
+		input: {
+			universeId: id,
+			first: z.number().int().min(1).max(100).optional(),
+			after: id.optional(),
+		},
+		annotations: READ,
+		run: async (client, args) => ({
+			readingLists: await client.readingLists(args),
+		}),
+	}),
 	'list-series': tool({
 		title: 'List series',
 		description:
@@ -949,6 +963,26 @@ const universesWrite: Record<string, Spec> = {
 		input: { id },
 		annotations: DESTROY,
 		run: (client, args) => client.deleteEncyclopediaEntry(args),
+	}),
+	'save-reading-list': tool({
+		title: 'Save universe reading list',
+		description:
+			'Create a native story list or replace it in full. Supply readingListId and expectedVersion together for edits. Public lists are visible immediately. Omitted description clears it. Check existing lists before retrying a create.',
+		input: {
+			universeId: id,
+			readingListId: id.optional(),
+			expectedVersion: z.string().optional(),
+			name: z.string().min(1).max(120),
+			description: z.string().max(4000).optional(),
+			isPublic: z.boolean(),
+			isOrdered: z.boolean(),
+			storyIds: z
+				.array(id)
+				.max(200)
+				.describe('Distinct public, published stories in display order'),
+		},
+		annotations: CREATE,
+		run: (client, args) => client.saveReadingList(args),
 	}),
 	'save-series': tool({
 		title: 'Save series',

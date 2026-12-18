@@ -13,6 +13,7 @@ import {
 	type AuthorEncyclopediaEntryCreateInput,
 	type AuthorEncyclopediaEntryReleaseInput,
 	type AuthorEncyclopediaEntryTranslationInput,
+	type AuthorReadingListSaveInput,
 	type AuthorSeriesSaveInput,
 	type AuthorStoryCreateInput,
 	type AuthorUniverseCreateInput,
@@ -97,6 +98,9 @@ import {
 	type LuPublishComicChapterMutationVariables,
 	LuPublishEncyclopediaEntryDocument,
 	type LuPublishEncyclopediaEntryMutation,
+	LuReadingListsDocument,
+	type LuReadingListsQuery,
+	type LuReadingListsQueryVariables,
 	LuRemoveChapterDocument,
 	type LuRemoveChapterMutation,
 	LuRemoveComicChapterDocument,
@@ -123,6 +127,8 @@ import {
 	type LuReplaceComicPageImageMutationVariables,
 	LuSaveDraftDocument,
 	type LuSaveDraftMutation,
+	LuSaveReadingListDocument,
+	type LuSaveReadingListMutation,
 	LuSaveSeriesDocument,
 	type LuSaveSeriesMutation,
 	LuSeriesDocument,
@@ -667,6 +673,24 @@ export class LiteraryUniverseClient {
 			LuDeleteEncyclopediaEntryDocument,
 			'LuDeleteEncyclopediaEntry',
 			input,
+			options,
+			undefined,
+			0,
+		)
+	}
+	readingLists(input: LuReadingListsQueryVariables, options?: RequestOptions) {
+		return this.read<LuReadingListsQuery>(
+			LuReadingListsDocument,
+			'LuReadingLists',
+			input,
+			options,
+		)
+	}
+	saveReadingList(input: AuthorReadingListSaveInput, options?: RequestOptions) {
+		return this.read<LuSaveReadingListMutation>(
+			LuSaveReadingListDocument,
+			'LuSaveReadingList',
+			{ input },
 			options,
 			undefined,
 			0,
