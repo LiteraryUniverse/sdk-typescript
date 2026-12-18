@@ -967,7 +967,7 @@ const universesWrite: Record<string, Spec> = {
 	'save-reading-list': tool({
 		title: 'Save universe reading list',
 		description:
-			'Create a native story list or replace it in full. Supply readingListId and expectedVersion together for edits. Public lists are visible immediately. Omitted description clears it. Check existing lists before retrying a create.',
+			'Create a native story list or replace it in full. Supply readingListId and expectedVersion together for edits. Public lists are visible immediately. Omitted description clears it. Remove duplicates and any unavailable story IDs reported by BAD_USER_INPUT before saving. Check existing lists before retrying a create.',
 		input: {
 			universeId: id,
 			readingListId: id.optional(),
@@ -981,7 +981,7 @@ const universesWrite: Record<string, Spec> = {
 				.max(200)
 				.describe('Distinct public, published stories in display order'),
 		},
-		annotations: CREATE,
+		annotations: DESTROY,
 		run: (client, args) => client.saveReadingList(args),
 	}),
 	'save-series': tool({

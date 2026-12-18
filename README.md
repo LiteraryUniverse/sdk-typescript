@@ -227,7 +227,7 @@ Readers see released revisions, not the draft. `publishEncyclopediaEntry` releas
 
 Use `readingLists({ universeId, first?, after? })` with `universe:read` to get native story lists, including private lists. Pass the last ID as `after` until a page is short (default 25, maximum 100). Both operations require universe collaborator access.
 
-With `universe:write`, call `saveReadingList({ universeId, name, description?, isPublic, isOrdered, storyIds })` to create a list. Include up to 200 distinct public, published stories in display order, even from outside the universe. Public lists become visible immediately. To replace the entire list, also pass `readingListId` and its latest `expectedVersion` from the returned `version`. Omitting the description clears it. On `VERSION_CONFLICT`, reload and reconcile. Saves never retry automatically. If a create response is lost, check the lists before resubmitting.
+With `universe:write`, call `saveReadingList({ universeId, name, description?, isPublic, isOrdered, storyIds })` to create a list. Include up to 200 distinct public, published stories in display order, even from outside the universe. Public lists become visible immediately. To replace the entire list, also pass `readingListId` and its latest `expectedVersion` from the returned `version`. Omitting the description clears it. Older lists may contain duplicates or stories that are no longer public. Remove duplicates and any unavailable IDs reported by `BAD_USER_INPUT` before saving. On `VERSION_CONFLICT`, reload and reconcile. Saves never retry automatically. If a create response is lost, check the lists before resubmitting.
 
 MCP exposes these as `list-reading-lists` and `save-reading-list` in the universe read and write tool groups.
 

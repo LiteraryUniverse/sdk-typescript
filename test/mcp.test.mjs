@@ -127,6 +127,9 @@ test('every registered tool carries a title and all four annotation hints', asyn
 				`${tool.name} ${hint}`,
 			)
 	}
+	const saveList = tools.find((tool) => tool.name === 'save-reading-list')
+	assert.equal(saveList.annotations.destructiveHint, true)
+	assert.equal(saveList.annotations.idempotentHint, false)
 	const remove = tools.find((tool) => tool.name === 'remove-chapter')
 	assert.equal(remove.annotations.destructiveHint, true)
 	const read = tools.find((tool) => tool.name === 'get-story')
