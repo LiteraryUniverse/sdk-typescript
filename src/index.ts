@@ -248,6 +248,8 @@ export class LiteraryUniverseApiError extends Error {
 		public readonly currentRevision?: number,
 		/** With CONFLICT: the resource already holding the name. */
 		public readonly resourceId?: string,
+		/** With BAD_USER_INPUT on list saves, the submitted stories to remove. */
+		public readonly unavailableStoryIds?: readonly string[],
 	) {
 		super(message)
 		this.name = 'LiteraryUniverseApiError'
@@ -279,6 +281,7 @@ type Envelope = {
 			requestId?: string
 			currentRevision?: number
 			entryId?: string
+			unavailableStoryIds?: unknown
 		}
 	}[]
 	extensions?: { requestId?: string }
@@ -1349,6 +1352,20 @@ export class LiteraryUniverseClient {
 				.replaceAll(token, '[redacted]')
 				.slice(0, 500)
 			const currentRevision = firstError?.extensions?.currentRevision
+			const ids = firstError?.extensions?.unavailableStoryIds
+			const unavailableStoryIds =
+				code === 'BAD_USER_INPUT' &&
+				Array.isArray(ids) &&
+				ids.length > 0 &&
+				ids.length <= 200 &&
+				ids.every(
+					(id) =>
+						typeof id === 'string' &&
+						/^[23456789ABCDEFGHJKLMNPQRSTWXYZabcdefghijkmnopqrstuvwxyz]{17}$/.test(id) &&
+						!id.includes(token),
+				)
+					? ids
+					: undefined
 			throw new LiteraryUniverseApiError(
 				code,
 				message,
@@ -1359,6 +1376,7 @@ export class LiteraryUniverseClient {
 				typeof firstError?.extensions?.entryId === 'string'
 					? firstError.extensions.entryId
 					: undefined,
+				unavailableStoryIds,
 			)
 		}
 		const result = envelope?.data?.result

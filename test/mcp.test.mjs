@@ -645,3 +645,27 @@ test('publish-blog-post without confirm echoes the request and sends nothing', a
 	// The Czech date has passed, but its original is still a draft: not live.
 	assert.equal(live.structuredContent.live, false)
 })
+
+test('list errors carry all 200 unavailable IDs through the SDK and MCP', async () => {
+	const ids = Array.from({ length: 200 }, (_, i) =>
+		String(i).replaceAll('0', 'a').replaceAll('1', 'b').padStart(17, 'c'),
+	)
+	const { call } = await connect({ tools: ['save-reading-list'] }, () =>
+		Response.json({
+			errors: [{
+				message: 'Remove unavailable stories before saving',
+				extensions: { code: 'BAD_USER_INPUT', unavailableStoryIds: ids },
+			}],
+		}),
+	)
+	const result = await call('save-reading-list', {
+		universeId: 'a'.repeat(17),
+		name: 'Rome',
+		isPublic: false,
+		isOrdered: true,
+		storyIds: ids,
+	})
+	assert.equal(result.isError, true)
+	assert.deepEqual(result.structuredContent.unavailableStoryIds, ids)
+	assert.ok(result.content[0].text.includes(ids.join(', ')))
+})

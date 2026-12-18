@@ -1472,6 +1472,13 @@ const handler =
 			return { content: [{ type: 'text', text }], structuredContent: result }
 		} catch (error) {
 			if (!(error instanceof LiteraryUniverseApiError)) throw error
+			if (error.unavailableStoryIds) {
+				const { code, unavailableStoryIds } = error
+				return {
+					...failed(`${describe(error, spec)}\nUnavailable story IDs: ${unavailableStoryIds.join(', ')}`),
+					structuredContent: { code, unavailableStoryIds },
+				}
+			}
 			return failed(
 				error.message === NOT_SIGNED_IN ? NOT_SIGNED_IN : describe(error, spec),
 			)
