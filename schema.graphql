@@ -298,7 +298,9 @@ type Mutation {
   mutateAuthorBlog(input: AuthorBlogMutationInput!): AuthorBlogDocument!
 
   """
-  Create, edit, translate, publish or unpublish a blog post as the signed-in person.
+  Create, edit, translate, publish or unpublish a blog post as the signed-in
+  person. An organization key writes as its organization, which signs the posts
+  it creates, on its own blog and the blogs of the universes it owns.
   """
   mutateAuthorBlogPost(input: AuthorBlogPostMutationInput!): AuthorBlogDocument!
 
