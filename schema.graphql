@@ -117,6 +117,7 @@ type Query {
 
   """A chapter's draft pages in order, with their layers."""
   authorComicPages(chapterId: ID!): [AuthorComicPage!]!
+  authorReadingLists(universeId: ID!, first: Int = 25, after: ID): [AuthorReadingList!]!
 }
 
 type AuthorCreationChoice {
@@ -348,6 +349,11 @@ type Mutation {
   also publishes the comic.
   """
   publishAuthorComicChapter(id: ID!, publishAt: DateTime, audience: AuthorPublicationAudience = READERS): AuthorComicChapter!
+
+  """
+  Create or replace a native universe story list. A stale version fails with VERSION_CONFLICT.
+  """
+  saveAuthorReadingList(input: AuthorReadingListSaveInput!): AuthorReadingList!
 }
 
 enum AuthorWorkState {
@@ -1383,6 +1389,40 @@ input AuthorComicLayerCreateInput {
   language: Locale
   order: Int
   items: [AuthorComicLayerItemInput!]!
+}
+
+"""
+Native story list owned by a universe. Stories can come from across the public catalogue.
+"""
+type AuthorReadingList {
+  id: ID!
+  universeId: ID!
+  name: String!
+  description: String
+  isPublic: Boolean!
+  isOrdered: Boolean!
+  storyIds: [ID!]!
+  version: String!
+  updatedAt: DateTime
+}
+
+input AuthorReadingListSaveInput {
+  universeId: ID!
+
+  """Omit both readingListId and expectedVersion to create."""
+  readingListId: ID
+
+  """
+  Required for replacement. Use the version returned by authorReadingLists.
+  """
+  expectedVersion: String
+  name: String!
+  description: String
+  isPublic: Boolean!
+  isOrdered: Boolean!
+
+  """Up to 200 distinct published, public stories in display order."""
+  storyIds: [ID!]!
 }
 
 scalar Date

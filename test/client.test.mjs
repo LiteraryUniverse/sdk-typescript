@@ -680,6 +680,8 @@ test('sends each curation write as its named operation with the caller input', a
 		LuTranslateEncyclopediaEntry: { id: 'entry', language: 'en' },
 		LuSetEncyclopediaEntryPublication: { id: 'entry', wip: false },
 		LuEncyclopediaEntries: { nodes: [], pageInfo: { hasNextPage: false } },
+		LuReadingLists: [{ id: 'list', version: 'v', storyIds: ['a'] }],
+		LuSaveReadingList: { id: 'list', version: 'next', storyIds: ['b', 'a'] },
 		LuSeries: [{ id: 'series', storyIds: ['a', 'b'] }],
 	}
 	const client = new LiteraryUniverseClient({
@@ -706,6 +708,24 @@ test('sends each curation write as its named operation with the caller input', a
 	await client.translateEncyclopediaEntry({ id: 'entry', language: 'en' })
 	await client.setEncyclopediaEntryPublication({ id: 'entry', published: true })
 	await client.encyclopediaEntries({ universeId: 'universe' })
+	assert.deepEqual(
+		await client.readingLists({ universeId: 'universe', after: 'cursor' }),
+		results.LuReadingLists,
+	)
+	const list = {
+		universeId: 'universe',
+		readingListId: 'list',
+		expectedVersion: 'v',
+		name: 'Rome',
+		isPublic: false,
+		isOrdered: true,
+		storyIds: ['b', 'a'],
+	}
+	assert.deepEqual(
+		await client.saveReadingList(list),
+		results.LuSaveReadingList,
+	)
+	assert.deepEqual(sent.at(-1).variables, { input: list })
 	const series = await client.series({ universeId: 'universe' })
 	assert.deepEqual(series, results.LuSeries)
 	assert.deepEqual(
@@ -740,6 +760,14 @@ test('does not repeat removals, creations or series saves, and names the entry h
 				universeId: 'universe',
 				name: 'Nemo',
 				categoryTitle: 'Characters',
+			}),
+		() =>
+			client.saveReadingList({
+				universeId: 'universe',
+				name: 'Rome',
+				isPublic: true,
+				isOrdered: true,
+				storyIds: ['a'],
 			}),
 		() =>
 			client.saveSeries({
