@@ -90,7 +90,9 @@ test('selectTools expands categories and names, dedupes, and rejects unknown ent
 	])
 	const all = selectTools(['all'])
 	assert.equal(all.length, Object.values(TOOL_CATEGORIES).flat().length)
-	assert.equal(all.length, 62)
+	assert.equal(all.length, 64)
+	assert.ok(defaults.includes('list-reading-lists'))
+	assert.ok(defaults.includes('save-reading-list'))
 	assert.throws(() => selectTools(['nope']), {
 		code: 'INVALID_CONFIGURATION',
 		message: 'Unknown tool or category: nope',
@@ -104,7 +106,7 @@ test('every registered tool carries a title and all four annotation hints', asyn
 		readLocalFile: async () => new Uint8Array([1]),
 	})
 	const { tools } = await client.listTools()
-	assert.equal(tools.length, 62)
+	assert.equal(tools.length, 64)
 	assert.deepEqual(
 		tools.map((tool) => tool.name).sort(),
 		[...registered].sort(),
@@ -125,6 +127,9 @@ test('every registered tool carries a title and all four annotation hints', asyn
 				`${tool.name} ${hint}`,
 			)
 	}
+	const saveList = tools.find((tool) => tool.name === 'save-reading-list')
+	assert.equal(saveList.annotations.destructiveHint, true)
+	assert.equal(saveList.annotations.idempotentHint, false)
 	const remove = tools.find((tool) => tool.name === 'remove-chapter')
 	assert.equal(remove.annotations.destructiveHint, true)
 	const read = tools.find((tool) => tool.name === 'get-story')
@@ -639,4 +644,28 @@ test('publish-blog-post without confirm echoes the request and sends nothing', a
 	assert.equal(held.structuredContent.unpublished, true)
 	// The Czech date has passed, but its original is still a draft: not live.
 	assert.equal(live.structuredContent.live, false)
+})
+
+test('list errors carry all 200 unavailable IDs through the SDK and MCP', async () => {
+	const ids = Array.from({ length: 200 }, (_, i) =>
+		String(i).replaceAll('0', 'a').replaceAll('1', 'b').padStart(17, 'c'),
+	)
+	const { call } = await connect({ tools: ['save-reading-list'] }, () =>
+		Response.json({
+			errors: [{
+				message: 'Remove unavailable stories before saving',
+				extensions: { code: 'BAD_USER_INPUT', unavailableStoryIds: ids },
+			}],
+		}),
+	)
+	const result = await call('save-reading-list', {
+		universeId: 'a'.repeat(17),
+		name: 'Rome',
+		isPublic: false,
+		isOrdered: true,
+		storyIds: ids,
+	})
+	assert.equal(result.isError, true)
+	assert.deepEqual(result.structuredContent.unavailableStoryIds, ids)
+	assert.ok(result.content[0].text.includes(ids.join(', ')))
 })

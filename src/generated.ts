@@ -423,6 +423,20 @@ export type AuthorComicLayerCreateInput = {
   items: Array<AuthorComicLayerItemInput>;
 };
 
+export type AuthorReadingListSaveInput = {
+  universeId: string | number;
+  /** Omit both readingListId and expectedVersion to create. */
+  readingListId?: string | number | null | undefined;
+  /** Required for replacement. Use the version returned by authorReadingLists. */
+  expectedVersion?: string | null | undefined;
+  name: string;
+  description?: string | null | undefined;
+  isPublic: boolean;
+  isOrdered: boolean;
+  /** Up to 200 distinct published, public stories in display order. */
+  storyIds: Array<string | number>;
+};
+
 export type LuIdentityQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -916,6 +930,22 @@ export type LuPublishComicChapterMutationVariables = Exact<{
 
 export type LuPublishComicChapterMutation = { result: { id: string, comicId: string, sequence: number, title: string, language: string, parentChapterId: string | null, pageCount: number, isAIGenerated: boolean, aiModel: string | null, publishedAt: string | null, updatedAt: string | null } };
 
+export type LuReadingListsQueryVariables = Exact<{
+  universeId: string | number;
+  first?: number | null | undefined;
+  after?: string | number | null | undefined;
+}>;
+
+
+export type LuReadingListsQuery = { result: Array<{ id: string, universeId: string, name: string, description: string | null, isPublic: boolean, isOrdered: boolean, storyIds: Array<string>, version: string, updatedAt: string | null }> };
+
+export type LuSaveReadingListMutationVariables = Exact<{
+  input: AuthorReadingListSaveInput;
+}>;
+
+
+export type LuSaveReadingListMutation = { result: { id: string, universeId: string, name: string, description: string | null, isPublic: boolean, isOrdered: boolean, storyIds: Array<string>, version: string, updatedAt: string | null } };
+
 export const LuIdentityDocument = "query LuIdentity {\n  result: apiIdentity {\n    version\n    kind\n    userId\n    organizationId\n    credentialId\n    scopes\n    expiresAt\n    resourceRestrictions {\n      universeIds\n      storyIds\n    }\n    deploymentUrl\n    environment\n    limits {\n      defaultPageSize\n      maxPageSize\n      maxRequestBytes\n      maxDraftBytes\n      maxResponseBytes\n    }\n  }\n}" as const
 export const LuStoryCreationOptionsDocument = "query LuStoryCreationOptions {\n  result: authorStoryCreationOptions {\n    languages\n    ratings\n    genres {\n      value\n      name\n    }\n    licenses {\n      value\n      name\n      description\n    }\n  }\n}" as const
 export const LuCreateUniverseDocument = "mutation LuCreateUniverse($input: AuthorUniverseCreateInput!) {\n  result: createAuthorUniverse(input: $input) {\n    id\n    slug\n  }\n}" as const
@@ -981,3 +1011,5 @@ export const LuCreateComicLayerDocument = "mutation LuCreateComicLayer($input: A
 export const LuUpdateComicLayerDocument = "mutation LuUpdateComicLayer($id: ID!, $order: Int, $items: [AuthorComicLayerItemInput!]) {\n  result: updateAuthorComicLayer(id: $id, order: $order, items: $items) {\n    id\n    pageId\n    kind\n    scope\n    language\n    order\n    items\n    hasImage\n  }\n}" as const
 export const LuRemoveComicLayerDocument = "mutation LuRemoveComicLayer($id: ID!) {\n  result: removeAuthorComicLayer(id: $id) {\n    id\n  }\n}" as const
 export const LuPublishComicChapterDocument = "mutation LuPublishComicChapter($id: ID!, $publishAt: DateTime, $audience: AuthorPublicationAudience) {\n  result: publishAuthorComicChapter(\n    id: $id\n    publishAt: $publishAt\n    audience: $audience\n  ) {\n    id\n    comicId\n    sequence\n    title\n    language\n    parentChapterId\n    pageCount\n    isAIGenerated\n    aiModel\n    publishedAt\n    updatedAt\n  }\n}" as const
+export const LuReadingListsDocument = "query LuReadingLists($universeId: ID!, $first: Int, $after: ID) {\n  result: authorReadingLists(\n    universeId: $universeId\n    first: $first\n    after: $after\n  ) {\n    id\n    universeId\n    name\n    description\n    isPublic\n    isOrdered\n    storyIds\n    version\n    updatedAt\n  }\n}" as const
+export const LuSaveReadingListDocument = "mutation LuSaveReadingList($input: AuthorReadingListSaveInput!) {\n  result: saveAuthorReadingList(input: $input) {\n    id\n    universeId\n    name\n    description\n    isPublic\n    isOrdered\n    storyIds\n    version\n    updatedAt\n  }\n}" as const
