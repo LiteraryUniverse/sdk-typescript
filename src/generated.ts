@@ -226,11 +226,17 @@ export type AuthorEncyclopediaEntryCreateInput = {
   aiModel?: string | null | undefined;
 };
 
+/**
+ * A text field's translation, or an image field's title: its caption and alt
+ * text. An image field takes translatedTitle and no text; its image is the
+ * original's.
+ */
 export type AuthorEncyclopediaFieldTranslationInput = {
   /** The field's title in the original language. */
   title: string;
   translatedTitle?: string | null | undefined;
-  text: string;
+  /** Required for a text field; left out for an image field. */
+  text?: string | null | undefined;
 };
 
 export type AuthorEncyclopediaEntryReleaseInput = {

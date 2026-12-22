@@ -207,6 +207,27 @@ test('save-chapter-draft with markdown maps to the saveDraft mutation with a fre
 	assert.equal(JSON.parse(saved.content[0].text).version, 'v2')
 })
 
+test('translate-encyclopedia-entry sends an image caption without text', async () => {
+	const { call, sent } = await connect(
+		{ tools: ['translate-encyclopedia-entry'] },
+		() => Response.json({ data: { result: { id: 'entry', fields: [] } } }),
+	)
+	const translated = await call('translate-encyclopedia-entry', {
+		id: 'entry',
+		language: 'en',
+		fields: [
+			{ title: 'הארון בציור', translatedTitle: 'The Ark, painted' },
+			{ title: 'חומר', translatedTitle: 'Material', text: 'Acacia' },
+		],
+	})
+	assert.equal(translated.isError, undefined)
+	assert.equal(sent[0].operationName, 'LuTranslateEncyclopediaEntry')
+	assert.deepEqual(sent[0].variables.input.fields, [
+		{ title: 'הארון בציור', translatedTitle: 'The Ark, painted' },
+		{ title: 'חומר', translatedTitle: 'Material', text: 'Acacia' },
+	])
+})
+
 test('guided story creation requires the author choices before issuing a mutation', async () => {
 	const { call, sent } = await connect({ tools: ['creation'] })
 	const incomplete = await call('create-story', { title: 'My story' })
