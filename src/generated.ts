@@ -228,8 +228,8 @@ export type AuthorEncyclopediaEntryCreateInput = {
 
 /**
  * A text field's translation, or an image field's title: its caption and alt
- * text. An image field takes translatedTitle and no text; its image is the
- * original's.
+ * text. An image field takes translatedTitle and no text; the edition's image
+ * is left as it is, the original's unless the edition holds its own copy.
  */
 export type AuthorEncyclopediaFieldTranslationInput = {
   /** The field's title in the original language. */
