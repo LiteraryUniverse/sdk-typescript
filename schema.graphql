@@ -1024,11 +1024,18 @@ input AuthorEncyclopediaEntryCreateInput {
   aiModel: String
 }
 
+"""
+A text field's translation, or an image field's title: its caption and alt
+text. An image field takes translatedTitle and no text; the edition's image
+is left as it is, the original's unless the edition holds its own copy.
+"""
 input AuthorEncyclopediaFieldTranslationInput {
   """The field's title in the original language."""
   title: String!
   translatedTitle: String
-  text: String!
+
+  """Required for a text field; left out for an image field."""
+  text: String
 }
 
 input AuthorEncyclopediaEntryReleaseInput {

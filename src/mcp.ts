@@ -940,7 +940,16 @@ const universesWrite: Record<string, Spec> = {
 			summary: z.string().optional(),
 			fields: z
 				.array(
-					z.object({ ...textField, translatedTitle: z.string().optional() }),
+					z.object({
+						title: z.string().describe("The field's title in the original language"),
+						translatedTitle: z.string().optional(),
+						text: z
+							.string()
+							.optional()
+							.describe(
+								'Required for a text field. Leave it out for an image field, whose translatedTitle is its caption and alt text',
+							),
+					}),
 				)
 				.optional(),
 			expectedVersion,
